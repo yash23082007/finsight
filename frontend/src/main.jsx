@@ -70,7 +70,10 @@ function AuthScreen({ onAuthenticated }) {
   const submit = (event) => {
     event.preventDefault();
     setBusy(true); setError('');
-    api.post(`/auth/${mode}`, form).then((response) => {
+    const payload = mode === 'signup'
+      ? form
+      : { email: form.email, password: form.password };
+    api.post(`/auth/${mode}`, payload).then((response) => {
       onAuthenticated(response.data.user);
     }).catch((requestError) => setError(formatApiError(requestError, 'Unable to authenticate. Please try again.'))).finally(() => setBusy(false));
   };
