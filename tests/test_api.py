@@ -194,3 +194,4 @@ def test_csv_import_export(client):
     assert export.status_code == 200
     assert b"Coffee" in export.content
     assert b"Book" in export.content
+
