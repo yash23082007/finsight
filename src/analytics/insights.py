@@ -6,11 +6,10 @@ class InsightEngine:
 
     @staticmethod
     def generate_insights(df: pd.DataFrame) -> List[Dict[str, str]]:
-        if df.empty:
+        if df.empty or "date" not in df.columns or "amount" not in df.columns or "type" not in df.columns:
             return [{"title": "No Data", "description": "Add transactions to see insights.", "type": "info"}]
 
         insights = []
-        # Add Month-Year column for aggregation
         df_copy = df.copy()
         df_copy['date'] = pd.to_datetime(df_copy['date'], errors='coerce')
         df_copy = df_copy.dropna(subset=['date'])
@@ -20,19 +19,20 @@ class InsightEngine:
 
         # 1. Largest Expense Category Overall
         expenses = df_copy[df_copy['type'] == 'Expense']
-        if not expenses.empty:
+        if not expenses.empty and "category" in expenses.columns:
             cat_totals = expenses.groupby('category')['amount'].sum()
-            top_cat = cat_totals.idxmax()
-            top_amt = cat_totals.max()
-            total_exp = expenses['amount'].sum()
-            pct = (top_amt / total_exp) * 100 if total_exp else 0
-            
-            insights.append({
-                "title": "Largest Expense Category",
-                "description": f"{top_cat} is your largest expense, making up {pct:.1f}% of total expenditure.",
-                "metric": f"₹{top_amt:,.2f}",
-                "type": "warning"
-            })
+            if not cat_totals.empty:
+                top_cat = cat_totals.idxmax()
+                top_amt = cat_totals.max()
+                total_exp = expenses['amount'].sum()
+                pct = (top_amt / total_exp) * 100 if total_exp else 0
+                
+                insights.append({
+                    "title": "Largest Expense Category",
+                    "description": f"{top_cat} is your largest expense, making up {pct:.1f}% of total expenditure.",
+                    "metric": f"₹{top_amt:,.2f}",
+                    "type": "warning"
+                })
 
         # 2. Savings Rate Trend (Current vs Previous Month)
         monthly_summary = df_copy.groupby(['month_year', 'type'])['amount'].sum().unstack(fill_value=0).reset_index()
@@ -70,18 +70,25 @@ class InsightEngine:
                 })
 
         # 3. High-Value Transactions
-        if not expenses.empty:
+        if not expenses.empty and 'amount' in expenses.columns:
             mean_exp = expenses['amount'].mean()
             std_exp = expenses['amount'].std()
-            high_val_thresh = mean_exp + (2 * std_exp)
-            high_val_count = (expenses['amount'] > high_val_thresh).sum()
-            
-            if high_val_count > 0:
-                insights.append({
-                    "title": "High-Value Transactions",
-                    "description": f"You had {high_val_count} transactions substantially above your average expense.",
-                    "metric": f"{high_val_count} count",
-                    "type": "info"
-                })
+            if pd.notna(std_exp) and std_exp > 0:
+                high_val_thresh = mean_exp + (2 * std_exp)
+                high_val_count = int((expenses['amount'] > high_val_thresh).sum())
+                if high_val_count > 0:
+                    insights.append({
+                        "title": "High-Value Transactions",
+                        "description": f"You had {high_val_count} transaction{'s' if high_val_count > 1 else ''} substantially above your average expense.",
+                        "metric": f"{high_val_count} count",
+                        "type": "info"
+                    })
+
+        if not insights:
+            insights.append({
+                "title": "Financial Overview",
+                "description": "Your spending is balanced with no unusual anomalies detected.",
+                "type": "info"
+            })
 
         return insights

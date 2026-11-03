@@ -5,28 +5,54 @@ class HealthScoreCalculator:
     def calculate_score(df: pd.DataFrame) -> dict:
         """Calculate educational financial health score."""
         if df.empty:
-            return {"score": 0, "components": {}, "message": "No data"}
+            return {
+                "score": 0,
+                "components": {
+                    "Savings Rate": 0,
+                    "Expense Control": 0,
+                    "Consistency": 0,
+                },
+                "message": "No data",
+            }
             
         df = df.copy()
         df['date'] = pd.to_datetime(df['date'], errors='coerce')
         df = df.dropna(subset=['date'])
         if df.empty:
-            return {"score": 0, "components": {}, "message": "No valid dated transactions"}
+            return {
+                "score": 0,
+                "components": {
+                    "Savings Rate": 0,
+                    "Expense Control": 0,
+                    "Consistency": 0,
+                },
+                "message": "No valid dated transactions",
+            }
         
         # Get last 3 months
         recent_date = df['date'].max()
         start_date = recent_date - pd.DateOffset(months=3)
         recent_df = df[df['date'] > start_date]
+        if recent_df.empty:
+            recent_df = df
         limited_data = (recent_df['date'].max() - recent_df['date'].min()).days < 42
         
-        income = recent_df[recent_df['type'] == 'Income']['amount'].sum()
-        expense = recent_df[recent_df['type'] == 'Expense']['amount'].sum()
+        income = recent_df[recent_df['type'] == 'Income']['amount'].sum() if 'type' in recent_df.columns and 'amount' in recent_df.columns else 0
+        expense = recent_df[recent_df['type'] == 'Expense']['amount'].sum() if 'type' in recent_df.columns and 'amount' in recent_df.columns else 0
         
         if income == 0:
             message = "No income recorded"
             if limited_data:
                 message += "; limited data"
-            return {"score": 0, "components": {"savings_rate": 0, "expense_control": 0}, "message": message}
+            return {
+                "score": 0,
+                "components": {
+                    "Savings Rate": 0,
+                    "Expense Control": 0,
+                    "Consistency": 0,
+                },
+                "message": message,
+            }
             
         savings_rate = ((income - expense) / income) * 100
         
@@ -41,7 +67,7 @@ class HealthScoreCalculator:
         
         # Component 3: Consistency (Max 20 points)
         # Low variance in monthly expenses
-        monthly_exp = recent_df[recent_df['type']=='Expense'].resample('ME', on='date')['amount'].sum()
+        monthly_exp = recent_df[recent_df['type'] == 'Expense'].resample('ME', on='date')['amount'].sum() if 'type' in recent_df.columns else pd.Series(dtype=float)
         cv = monthly_exp.std() / monthly_exp.mean() if monthly_exp.mean() > 0 and not pd.isna(monthly_exp.std()) else 1
         consistency_score = min(20, max(0, 20 - (cv * 20)))
         
@@ -52,7 +78,7 @@ class HealthScoreCalculator:
             "components": {
                 "Savings Rate": round(sr_score / 40 * 100),
                 "Expense Control": round(er_score / 40 * 100),
-                "Consistency": round(consistency_score / 20 * 100)
+                "Consistency": round(consistency_score / 20 * 100),
             },
             "message": "Calculated based on the last 3 months." + (" Limited data: use cautiously." if limited_data else "")
         }

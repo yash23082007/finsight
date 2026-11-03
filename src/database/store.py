@@ -7,16 +7,18 @@ from datetime import date
 from typing import Any
 
 import pandas as pd
+from sqlalchemy import text
 
-from .connection import SessionLocal, init_db
+from .connection import SessionLocal, engine, init_db
 from .models import Budget, Transaction, User
+from src.utils.logging_config import logger
 
 
 class MongoStore:
     def __init__(self, uri: str, database_name: str):
         from pymongo import MongoClient
 
-        self.client = MongoClient(uri, appname="finsight", connect=False)
+        self.client = MongoClient(uri, appname="finsight", connect=False, serverSelectionTimeoutMS=2000)
         self.database = self.client[database_name]
         self.users = self.database.users
         self.transactions = self.database.transactions
@@ -79,8 +81,9 @@ class MongoStore:
 
     def dataframe(self, user_id: int) -> pd.DataFrame:
         rows = list(self.transactions.find({"user_id": user_id}, {"_id": 0, "user_id": 0}))
+        columns = ["id", "date", "description", "amount", "type", "category", "payment_method", "merchant", "notes"]
         if not rows:
-            return pd.DataFrame()
+            return pd.DataFrame(columns=columns)
         return pd.DataFrame(rows)
 
     def replace_transactions(self, user_id: int, documents: list[dict[str, Any]]) -> None:
@@ -114,13 +117,26 @@ class Store:
     def __init__(self) -> None:
         uri = (os.getenv("MONGODB_URI") or "").strip()
         database_name = (os.getenv("MONGODB_DATABASE") or "finsight").strip() or "finsight"
-        self.mongo = MongoStore(uri, database_name) if uri else None
+        self.mongo = None
+        if uri:
+            try:
+                candidate = MongoStore(uri, database_name)
+                candidate.ping()
+                self.mongo = candidate
+                logger.info("Successfully connected to MongoDB (%s)", database_name)
+            except Exception as exc:
+                logger.warning("MongoDB unavailable (%s). Falling back to SQLite database.", exc)
+                self.mongo = None
+
         if not self.mongo:
             init_db()
 
     def ping(self) -> None:
         if self.mongo:
             self.mongo.ping()
+        else:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
 
     def using_mongo(self) -> bool:
         return self.mongo is not None

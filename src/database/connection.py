@@ -1,8 +1,12 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
 import os
 from dotenv import load_dotenv, find_dotenv
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
 
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+env_file = os.path.join(BASE_DIR, ".env")
+if os.path.isfile(env_file):
+    load_dotenv(env_file)
 load_dotenv(find_dotenv(usecwd=True))
 
 configured_database_url = os.getenv("DATABASE_URL")
@@ -13,14 +17,17 @@ if os.getenv("VERCEL") and (
 elif configured_database_url:
     DATABASE_URL = configured_database_url
 else:
-    DATABASE_URL = "sqlite:///data/processed/finsight.db"
+    db_dir = os.path.join(BASE_DIR, "data", "processed")
+    os.makedirs(db_dir, exist_ok=True)
+    db_file = os.path.join(db_dir, "finsight.db").replace(os.sep, "/")
+    DATABASE_URL = f"sqlite:///{db_file}"
 
 if DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 
 if DATABASE_URL.startswith("sqlite:///data/"):
     try:
-        os.makedirs("data/processed", exist_ok=True)
+        os.makedirs(os.path.join(BASE_DIR, "data", "processed"), exist_ok=True)
     except OSError:
         pass
 

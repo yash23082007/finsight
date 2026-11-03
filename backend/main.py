@@ -13,13 +13,21 @@ from datetime import date
 from typing import Any, Generator, Optional
 
 import pandas as pd
+from dotenv import find_dotenv, load_dotenv
 from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+env_file = os.path.join(APP_DIR, ".env")
+if os.path.isfile(env_file):
+    load_dotenv(env_file)
+load_dotenv(find_dotenv(usecwd=True))
+
 from src.analytics.insights import InsightEngine
+from src.analytics.health_score import HealthScoreCalculator
 from src.database.connection import SessionLocal, init_db
 from src.database.models import Budget, Transaction, User
 from src.database.repository import Repository
@@ -27,7 +35,6 @@ from src.database.store import Store
 from src.data.cleaner import DataCleaner
 from src.data.validator import DataValidator
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_UPLOAD_ROWS = 100_000
 CORS_ORIGINS = [
@@ -42,6 +49,10 @@ CORS_ORIGINS.extend(
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
     )
     if origin not in CORS_ORIGINS
 )
@@ -233,14 +244,24 @@ def transaction_dict(transaction: Transaction) -> dict[str, Any]:
 
 
 def dataframe_for(db: Session | None, user: User | dict[str, Any]) -> pd.DataFrame:
+    standard_cols = ["id", "date", "description", "amount", "type", "category", "payment_method", "merchant", "notes"]
     if store.mongo:
-        return store.mongo.dataframe(user["id"])
-    query = db.query(Transaction).filter(Transaction.user_id == user.id)
-    return pd.read_sql(query.statement, db.bind)
+        df = store.mongo.dataframe(user["id"])
+    else:
+        query = db.query(Transaction).filter(Transaction.user_id == user.id)
+        df = pd.read_sql(query.statement, db.bind)
+    if df.empty:
+        return pd.DataFrame(columns=standard_cols)
+    return df
 
 
 def load_dataframe(db: Session | None, frame: pd.DataFrame, user: User | dict[str, Any]) -> dict[str, Any]:
     cleaned, report = DataCleaner.clean_data(frame)
+    if cleaned.empty:
+        raise HTTPException(
+            status_code=422,
+            detail="No valid transactions found in the CSV. Please ensure dates, amounts, and transaction types are valid."
+        )
     used_ids: set[str] = set()
     transactions = []
     for _, row in cleaned.iterrows():
@@ -295,7 +316,7 @@ def signup(payload: AuthPayload, response: Response, db: Session = Depends(get_d
     # Validate token configuration before persisting a user. Otherwise a missing
     # AUTH_SECRET can create an account that the user cannot sign into.
     auth_secret()
-    email = payload.email.lower()
+    email = payload.email.strip().lower()
     if store.mongo:
         if store.mongo.find_user_by_email(email):
             raise HTTPException(status_code=409, detail="An account with this email already exists")
@@ -316,14 +337,15 @@ def signup(payload: AuthPayload, response: Response, db: Session = Depends(get_d
 
 @app.post("/api/auth/login", response_model=AuthResponse)
 def login(payload: AuthPayload, response: Response, db: Session = Depends(get_db)) -> AuthResponse:
+    email = payload.email.strip().lower()
     if store.mongo:
-        user = store.mongo.find_user_by_email(payload.email.lower())
+        user = store.mongo.find_user_by_email(email)
         if not user or not password_matches(payload.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid email or password")
         token = make_token(user)
         set_auth_cookie(response, token)
         return AuthResponse(token=token, user=UserResponse(**{key: user[key] for key in ("id", "email", "name")}))
-    user = db.query(User).filter(User.email == payload.email.lower()).first()
+    user = db.query(User).filter(User.email == email).first()
     if not user or not password_matches(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     token = make_token(user)
@@ -346,18 +368,53 @@ def me(user: User = Depends(current_user)) -> UserResponse:
 @app.get("/api/dashboard")
 def dashboard(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     frame = dataframe_for(db, user)
+    if frame.empty or "type" not in frame.columns or "amount" not in frame.columns:
+        return {"income": 0.0, "expenses": 0.0, "savings": 0.0, "savings_rate": 0.0, "monthly": [], "categories": [], "recent_transactions": []}
+    frame = frame.copy()
+    frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+    frame = frame.dropna(subset=["date"])
     if frame.empty:
-        return {"income": 0, "expenses": 0, "savings": 0, "savings_rate": 0, "monthly": [], "categories": [], "recent_transactions": []}
-    frame["date"] = pd.to_datetime(frame["date"])
+        return {"income": 0.0, "expenses": 0.0, "savings": 0.0, "savings_rate": 0.0, "monthly": [], "categories": [], "recent_transactions": []}
+
     income = float(frame.loc[frame["type"] == "Income", "amount"].sum())
     expenses = float(frame.loc[frame["type"] == "Expense", "amount"].sum())
-    monthly = frame.assign(month=frame["date"].dt.to_period("M").astype(str)).groupby(["month", "type"])["amount"].sum().unstack(fill_value=0).reset_index()
-    monthly_rows = [{"month": row["month"], "income": float(row.get("Income", 0)), "expenses": float(row.get("Expense", 0)), "savings": float(row.get("Income", 0) - row.get("Expense", 0))} for _, row in monthly.iterrows()]
-    categories = frame[frame["type"] == "Expense"].groupby("category")["amount"].sum().sort_values(ascending=False).reset_index()
+    
+    monthly_grouped = frame.assign(month=frame["date"].dt.to_period("M").astype(str)).groupby(["month", "type"])["amount"].sum().unstack(fill_value=0).reset_index()
+    monthly_rows = [
+        {
+            "month": str(row["month"]),
+            "income": float(row.get("Income", 0)),
+            "expenses": float(row.get("Expense", 0)),
+            "savings": float(row.get("Income", 0) - row.get("Expense", 0)),
+        }
+        for _, row in monthly_grouped.iterrows()
+    ]
+    
+    expenses_df = frame[frame["type"] == "Expense"]
+    if not expenses_df.empty and "category" in expenses_df.columns:
+        categories = expenses_df.groupby("category")["amount"].sum().sort_values(ascending=False).reset_index()
+        cat_rows = [{"name": str(row["category"]), "value": float(row["amount"])} for _, row in categories.iterrows()]
+    else:
+        cat_rows = []
+
     recent = frame.sort_values("date", ascending=False).head(8).to_dict("records")
     for row in recent:
-        row["date"] = pd.Timestamp(row["date"]).date().isoformat()
-    return {"income": income, "expenses": expenses, "savings": income - expenses, "savings_rate": (income - expenses) / income * 100 if income else 0, "monthly": monthly_rows, "categories": [{"name": row["category"], "value": float(row["amount"])} for _, row in categories.iterrows()], "recent_transactions": recent}
+        if pd.notna(row.get("date")):
+            row["date"] = pd.Timestamp(row["date"]).date().isoformat()
+        if "amount" in row and row["amount"] is not None:
+            row["amount"] = float(row["amount"])
+
+    savings = income - expenses
+    savings_rate = (savings / income * 100) if income > 0 else 0.0
+    return {
+        "income": income,
+        "expenses": expenses,
+        "savings": savings,
+        "savings_rate": savings_rate,
+        "monthly": monthly_rows,
+        "categories": cat_rows,
+        "recent_transactions": recent,
+    }
 
 
 @app.get("/api/transactions", response_model=list[TransactionResponse])
@@ -419,15 +476,35 @@ def delete_transaction(transaction_id: str, db: Session = Depends(get_db), user:
 @app.get("/api/analytics/expenses")
 def expense_analytics(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     frame = dataframe_for(db, user)
-    expenses = frame[frame["type"] == "Expense"] if not frame.empty else frame
-    return {"total": float(expenses["amount"].sum()) if not expenses.empty else 0, "by_category": [{"category": category, "amount": float(amount)} for category, amount in expenses.groupby("category")["amount"].sum().sort_values(ascending=False).items()]}
+    if frame.empty or "type" not in frame.columns or "category" not in frame.columns:
+        return {"total": 0.0, "by_category": []}
+    expenses = frame[frame["type"] == "Expense"]
+    if expenses.empty:
+        return {"total": 0.0, "by_category": []}
+    return {
+        "total": float(expenses["amount"].sum()),
+        "by_category": [
+            {"category": str(category), "amount": float(amount)}
+            for category, amount in expenses.groupby("category")["amount"].sum().sort_values(ascending=False).items()
+        ],
+    }
 
 
 @app.get("/api/analytics/income")
 def income_analytics(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     frame = dataframe_for(db, user)
-    income = frame[frame["type"] == "Income"] if not frame.empty else frame
-    return {"total": float(income["amount"].sum()) if not income.empty else 0, "by_category": [{"category": category, "amount": float(amount)} for category, amount in income.groupby("category")["amount"].sum().items()]}
+    if frame.empty or "type" not in frame.columns or "category" not in frame.columns:
+        return {"total": 0.0, "by_category": []}
+    income = frame[frame["type"] == "Income"]
+    if income.empty:
+        return {"total": 0.0, "by_category": []}
+    return {
+        "total": float(income["amount"].sum()),
+        "by_category": [
+            {"category": str(category), "amount": float(amount)}
+            for category, amount in income.groupby("category")["amount"].sum().items()
+        ],
+    }
 
 
 @app.get("/api/analytics/savings")
@@ -444,8 +521,24 @@ def monthly_analytics(db: Session = Depends(get_db), user: User = Depends(curren
 @app.get("/api/analytics/statistics")
 def statistics(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
     frame = dataframe_for(db, user)
-    expenses = frame.loc[frame["type"] == "Expense", "amount"] if not frame.empty else pd.Series(dtype=float)
-    return {"average_expense": float(expenses.mean()) if not expenses.empty else 0, "median_expense": float(expenses.median()) if not expenses.empty else 0, "largest_expense": float(expenses.max()) if not expenses.empty else 0, "transaction_count": int(len(frame))}
+    if frame.empty or "type" not in frame.columns or "amount" not in frame.columns:
+        return {"average_expense": 0.0, "median_expense": 0.0, "largest_expense": 0.0, "transaction_count": 0}
+    expenses = frame.loc[frame["type"] == "Expense", "amount"]
+    avg_exp = float(expenses.mean()) if not expenses.empty and pd.notna(expenses.mean()) else 0.0
+    med_exp = float(expenses.median()) if not expenses.empty and pd.notna(expenses.median()) else 0.0
+    max_exp = float(expenses.max()) if not expenses.empty and pd.notna(expenses.max()) else 0.0
+    return {
+        "average_expense": avg_exp,
+        "median_expense": med_exp,
+        "largest_expense": max_exp,
+        "transaction_count": int(len(frame)),
+    }
+
+
+@app.get("/api/analytics/health-score")
+def health_score(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    frame = dataframe_for(db, user)
+    return HealthScoreCalculator.calculate_score(frame)
 
 
 @app.get("/api/budgets", response_model=list[BudgetResponse])
