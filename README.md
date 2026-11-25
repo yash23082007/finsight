@@ -69,13 +69,17 @@ pip install -r requirements-dev.txt
 
 ### 2) Start the API
 
+From the `finsight` project directory, open a terminal and run:
+
 ```powershell
 .\venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000
 ```
 
-The API runs at `http://localhost:8000` and the documentation is available at `http://localhost:8000/docs`.
+Keep this terminal open while using the app. The API runs at `http://localhost:8000`; its documentation is available at `http://localhost:8000/docs`.
 
 ### 3) Start the frontend
+
+Open a second terminal in the `finsight` project directory and run:
 
 ```powershell
 cd frontend
@@ -83,7 +87,19 @@ npm install
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173`.
+Open `http://localhost:5173` in your browser. The Vite development server proxies API requests to `http://localhost:8000`.
+
+If port 8000 is already in use, start the API on another port (for example, `8001`) and set `VITE_API_URL` before starting the frontend:
+
+```powershell
+# API terminal
+.\venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8001
+
+# Frontend terminal
+cd frontend
+$env:VITE_API_URL = "http://localhost:8001/api"
+npm run dev
+```
 
 ### 4) Run tests
 
