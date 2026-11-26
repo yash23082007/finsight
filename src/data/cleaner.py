@@ -28,7 +28,16 @@ class DataCleaner:
         
         # Handle date parsing
         if 'date' in df_clean.columns:
-            df_clean['date'] = pd.to_datetime(df_clean['date'], errors='coerce', format='mixed', dayfirst=True)
+            raw_dates = df_clean['date'].astype('string').str.strip()
+            iso_dates = raw_dates.str.match(r'^\d{4}-\d{1,2}-\d{1,2}(?:[T ].*)?$', na=False)
+            parsed_dates = pd.Series(pd.NaT, index=df_clean.index, dtype='datetime64[ns]')
+            parsed_dates.loc[iso_dates] = pd.to_datetime(
+                raw_dates.loc[iso_dates], errors='coerce', format='mixed', dayfirst=False
+            )
+            parsed_dates.loc[~iso_dates] = pd.to_datetime(
+                raw_dates.loc[~iso_dates], errors='coerce', format='mixed', dayfirst=True
+            )
+            df_clean['date'] = parsed_dates
             invalid_dates = int(df_clean['date'].isna().sum())
             if invalid_dates > 0:
                 report["invalid_rows_removed"] += invalid_dates

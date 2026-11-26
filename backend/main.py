@@ -282,7 +282,13 @@ def load_dataframe(db: Session | None, frame: pd.DataFrame, user: User | dict[st
             notes=str(row.get("notes", "")),
             user_id=user["id"] if isinstance(user, dict) else user.id,
         )
-        transactions.append(document if store.mongo else Transaction(**document))
+        if store.mongo:
+            # PyMongo/BSON cannot encode datetime.date; keep Mongo dates in the
+            # same ISO-8601 string form used by the transaction API.
+            document["date"] = document["date"].isoformat()
+            transactions.append(document)
+        else:
+            transactions.append(Transaction(**document))
     if store.mongo:
         store.mongo.replace_transactions(user["id"], transactions)
         return {"imported": len(transactions), "report": report}

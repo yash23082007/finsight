@@ -39,6 +39,18 @@ def test_data_cleaner():
     assert df_clean.iloc[1]['amount'] == 1250.5
     assert 'transaction_id' in df_clean.columns
 
+def test_cleaner_preserves_iso_and_day_first_dates():
+    df = pd.DataFrame({
+        'date': ['2026-11-01', '01/11/2026'],
+        'description': ['ISO date', 'Bank date'],
+        'amount': [10, 20],
+        'type': ['Expense', 'Expense'],
+    })
+
+    cleaned, _ = DataCleaner.clean_data(df)
+
+    assert cleaned['date'].dt.strftime('%Y-%m-%d').tolist() == ['2026-11-01', '2026-11-01']
+
 def test_health_score():
     # Perfect score scenario
     df = pd.DataFrame({

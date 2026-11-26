@@ -2,13 +2,14 @@ import io
 import os
 import uuid
 import pytest
+import pandas as pd
 from fastapi.testclient import TestClient
 
 # Ensure SQLite is used during test runs
 os.environ["MONGODB_URI"] = ""
 os.environ["AUTH_SECRET"] = "FZFV7XEdrrofy46GIibdRZUGCN7pAj2RycxZM9pn5vBvggTSZtYPWxRG9LynR1xV"
 
-from backend.main import app
+from backend.main import app, load_dataframe, store
 
 @pytest.fixture
 def client():
@@ -198,4 +199,26 @@ def test_csv_import_export(client):
     assert export.status_code == 200
     assert b"Coffee" in export.content
     assert b"Book" in export.content
+
+def test_mongodb_csv_import_serializes_dates(monkeypatch):
+    captured = {}
+
+    class MongoStub:
+        def replace_transactions(self, user_id, documents):
+            captured["user_id"] = user_id
+            captured["documents"] = documents
+
+    monkeypatch.setattr(store, "mongo", MongoStub())
+    frame = pd.DataFrame({
+        "date": ["2026-11-01"],
+        "description": ["Coffee"],
+        "amount": [120],
+        "type": ["Expense"],
+    })
+
+    result = load_dataframe(None, frame, {"id": 123})
+
+    assert result["imported"] == 1
+    assert captured["user_id"] == 123
+    assert captured["documents"][0]["date"] == "2026-11-01"
 
