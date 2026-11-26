@@ -1,184 +1,202 @@
 # FinSight
 
-FinSight is a personal finance analyzer with a React frontend and a Python analytics backend. It turns transaction data into dashboards, spending insights, and money-health scoring using clear, rule-based analysis.
+FinSight is a personal finance web app for recording income and expenses, importing transaction CSV files, and viewing summaries, charts, budgets, and rule-based financial insights.
 
-The project is designed for educational analysis and lightweight personal finance tracking.
+## Features
 
-## What the project does
+- Email and password sign-up, sign-in, and sign-out using an HTTP-only session cookie.
+- Per-user income and expense transactions with search and category/type filters.
+- Dashboard totals, monthly trends, category spending, recent activity, and a financial health score.
+- Monthly budgets, insights, and CSV import/export.
+- CSV validation and cleanup for dates, currency symbols, missing fields, invalid rows, and duplicate or missing transaction IDs.
+- SQLite for local development and MongoDB Atlas for the included Render production setup.
 
-- Tracks income and expense transactions.
-- Calculates dashboard totals, monthly trends, and category breakdowns.
-- Cleans CSV imports and validates required transaction columns.
-- Analyzes recorded categories and monthly spending without predictive models.
-- Produces deterministic financial-health insights and scores.
-- Supports SQLite for local development and optional PostgreSQL/MongoDB when configured.
+## Technology
 
-## Tech stack
+- Frontend: React 18, Vite, React Router, Axios, Recharts, and Lucide icons.
+- API: Python, FastAPI, Pydantic, and Uvicorn.
+- Data processing: Pandas.
+- Persistence: SQLAlchemy with SQLite locally; PyMongo for MongoDB Atlas.
+- Hosting: Render Blueprint (`render.yaml`). Vercel configuration is also included (`vercel.json`, `api/index.py`).
 
-- Frontend: React 18, Vite, React Router, Axios, Recharts
-- API: FastAPI, Pydantic, SQLAlchemy, Uvicorn
-- Analytics: Pandas with rule-based summaries
-- Database: SQLite locally; PostgreSQL/Neon or MongoDB when configured
-
-## Project structure
+## Repository layout
 
 ```text
-finsight/
-├── README.md               # Project overview and setup
-├── it.md                  # Python data-science usage overview
-├── main.py                # Vercel serverless FastAPI entry point
-├── api/index.py           # Compatibility entry for serverless routes
-├── backend/main.py        # Main FastAPI application
-├── frontend/              # React + Vite dashboard app
+.
+├── api/index.py                 # Serverless entry point
+├── backend/main.py              # FastAPI routes, authentication, CSV, static frontend hosting
+├── data/raw/                    # Source/demo data
+├── frontend/
+│   ├── public/data/             # Downloadable sample CSV files
+│   └── src/                     # React app, API client, styles
+├── scripts/generate_dataset.py  # Generate synthetic transaction data
 ├── src/
-│   ├── analytics/         # Health score and insight generation
-│   ├── data/              # CSV validation and cleaning
-│   ├── database/          # SQLAlchemy models, repository, database setup
-│   └── utils/             # Logging and formatting helpers
-├── data/
-│   ├── raw/               # Demo data source files
-│   └── processed/         # SQLite output cache and generated DBs
-├── scripts/               # Utility scripts
-├── tests/                 # Pytest verification suite
-├── requirements.txt      # Runtime dependencies
-├── requirements-dev.txt   # Dev and test dependencies
-├── pytest.ini            # Pytest configuration
-├── vercel.json           # Vercel deployment config
-└── .env.example          # Environment variable template
+│   ├── analytics/               # Insights and health score
+│   ├── data/                    # CSV validation and cleaning
+│   ├── database/                # SQLAlchemy, MongoDB store, models, repository
+│   └── utils/                   # Formatting, constants, and logging
+├── tests/                       # API and core test suite
+├── requirements.txt             # Runtime Python dependencies
+├── requirements-dev.txt         # Runtime plus test dependencies
+├── render.yaml                  # Render Web Service configuration
+└── vercel.json                  # Vercel frontend/API routing configuration
 ```
 
-## Quick start
+## Run locally
 
-### 1) Create a virtual environment
+Run these commands from the repository root (the folder containing this README). Python 3.11+ and Node.js/npm are recommended.
+
+### 1. Install dependencies
 
 Windows PowerShell:
 
 ```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+cd frontend
+npm ci
 ```
 
 macOS/Linux:
 
 ```bash
-python3 -m venv venv
-. venv/bin/activate
-pip install -r requirements-dev.txt
-```
-
-### 2) Start the API
-
-From the `finsight` project directory, open a terminal and run:
-
-```powershell
-.\venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000
-```
-
-Keep this terminal open while using the app. The API runs at `http://localhost:8000`; its documentation is available at `http://localhost:8000/docs`.
-
-### 3) Start the frontend
-
-Open a second terminal in the `finsight` project directory and run:
-
-```powershell
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+cp .env.example .env
 cd frontend
-npm install
+npm ci
+```
+
+Edit `.env` and set `AUTH_SECRET` to a private random value of at least 32 characters. Leave `MONGODB_URI` empty to use local SQLite, or set it to a MongoDB URI for local MongoDB development. Never commit `.env` or share its contents.
+
+### 2. Start the API
+
+Open a terminal at the repository root and run:
+
+```powershell
+python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+On macOS/Linux, use the same command after activating the virtual environment. The local API is at `http://localhost:8000`; interactive API docs are at `http://localhost:8000/docs`.
+
+### 3. Start the frontend
+
+Open a second terminal, go to `frontend`, and run:
+
+```powershell
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser. The Vite development server proxies API requests to `http://localhost:8000`.
+Open the **Local** URL Vite prints (usually `http://localhost:5173`). Vite forwards `/api/*` requests to `http://127.0.0.1:8000`. Keep both terminals running. If Vite says port 5173 is busy, use the alternate URL it prints.
 
-If port 8000 is already in use, start the API on another port (for example, `8001`) and set `VITE_API_URL` before starting the frontend:
+### 4. Run the automated tests
 
-```powershell
-# API terminal
-.\venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8001
-
-# Frontend terminal
-cd frontend
-$env:VITE_API_URL = "http://localhost:8001/api"
-npm run dev
-```
-
-### 4) Run tests
+From the repository root with the virtual environment active:
 
 ```powershell
-.\venv\Scripts\python.exe -m pytest -q
+python -m pytest -q
 ```
 
 ## Environment variables
 
-Create a local `.env` file from the included template if needed:
+| Variable | Purpose | Local default / Render value |
+| --- | --- | --- |
+| `AUTH_SECRET` | Signs session tokens; must be at least 32 characters. | Set a private random value. Render Blueprint generates one. |
+| `MONGODB_URI` | MongoDB Atlas connection string. | Blank for local SQLite; required by the Render Blueprint. |
+| `MONGODB_DATABASE` | MongoDB database name. | `finsight` |
+| `DATABASE_URL` | SQLAlchemy database URL when MongoDB is not used. | Local SQLite in `.env.example`. |
+| `COOKIE_SAMESITE` | Session-cookie SameSite policy. | `lax` |
+| `COOKIE_SECURE` | Require HTTPS for the session cookie. | `false` locally; `true` on Render. |
+| `CORS_ORIGINS` | Comma-separated allowed origins for a separate frontend. | Empty for same-origin deployment. |
+| `LOG_LEVEL` | Application log level. | `INFO` |
 
-- `DATABASE_URL` for a PostgreSQL or SQLite override
-- `AUTH_SECRET` for signed auth tokens (minimum 32 characters)
-- `MONGODB_URI` and `MONGODB_DATABASE` for optional MongoDB mode
+Render sets `RENDER=true`. In that environment the app refuses to fall back to local SQLite if MongoDB is missing or unreachable, because the free service filesystem is temporary. This prevents accounts and financial data from appearing to save and then disappearing after a restart.
 
-Never commit real secrets or production connection strings.
+## API overview
 
-## CSV import rules
+All application endpoints use the `/api` prefix. Transaction, budget, dashboard, and analytics routes require a signed-in user unless noted.
 
-Imported files should include:
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Health check including database connectivity; no sign-in required. |
+| `POST` | `/api/auth/signup` | Create an account. |
+| `POST` | `/api/auth/login` | Sign in. |
+| `POST` | `/api/auth/logout` | Sign out and clear the session cookie. |
+| `GET` | `/api/auth/me` | Get the current user; returns 401 when signed out. |
+| `GET` | `/api/dashboard` | Totals, monthly values, categories, and recent transactions. |
+| `GET`, `POST` | `/api/transactions` | List or create transactions. Supports `search`, `type`, and `category` query filters on GET. |
+| `PUT`, `DELETE` | `/api/transactions/{transaction_id}` | Update or delete a transaction. |
+| `GET` | `/api/analytics/expenses` | Expense total and category breakdown. |
+| `GET` | `/api/analytics/income` | Income total and category breakdown. |
+| `GET` | `/api/analytics/savings` | Savings, savings rate, and monthly values. |
+| `GET` | `/api/analytics/monthly` | Monthly income, expense, and savings values. |
+| `GET` | `/api/analytics/statistics` | Average, median, largest expense, and transaction count. |
+| `GET` | `/api/analytics/health-score` | Rule-based financial health score. |
+| `GET`, `POST` | `/api/budgets` | List or create/update a monthly category budget. |
+| `PUT` | `/api/budgets/{budget_id}` | Update a budget. |
+| `GET` | `/api/insights` | Rule-based insights for the signed-in user's transactions. |
+| `POST` | `/api/import/csv` | Import a CSV as multipart field `file`. |
+| `GET` | `/api/export/csv` | Download the signed-in user's transactions. |
 
-```text
+The FastAPI interactive docs are available at `/docs` when the API is running.
+
+## CSV format
+
+Required headers (case and surrounding whitespace are normalized):
+
+```csv
 date,description,amount,type
+2026-10-01,Monthly salary,75000,Income
+2026-10-03,Weekly groceries,2450.75,Expense
 ```
 
-Optional columns include `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`.
+Optional headers: `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`. The importer accepts files up to 4 MB and 100,000 rows. It normalizes dates and currency symbols, removes rows with invalid dates or amounts, and normalizes invalid transaction types to `Expense`.
 
-The cleaning pipeline:
+**Import replaces the signed-in user's existing transactions with the rows in the uploaded file.** Download a backup first if you need to retain the current list. A sample file is available at [frontend/public/data/sample_transactions.csv](frontend/public/data/sample_transactions.csv) and is served as `/data/sample_transactions.csv` after deployment.
 
-- normalizes dates and currency strings
-- removes invalid rows
-- fills missing optional fields with defaults
-- preserves repeated transactions while generating fresh IDs for blanks or duplicates
+## Deploy the full app on Render
 
-## Data processing and analytics
+The `render.yaml` Blueprint builds the frontend and serves it from FastAPI on the same Render origin. The API and frontend therefore share the same host and session cookie.
 
-The backend uses Python to clean transaction data and produce financial summaries:
+### Existing Render Web Service
 
-- `pandas` cleans and aggregates transaction data
-- `SQLAlchemy` stores cleaned results in SQLite/PostgreSQL for app queries
+If you already have a service connected to this repository, use its Settings page and set:
 
-The main data and analytics modules are:
+- **Runtime:** Python 3
+- **Root Directory:** blank (repository root)
+- **Build Command:** `pip install -r requirements.txt && npm --prefix frontend ci && npm --prefix frontend run build`
+- **Start Command:** `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path:** `/healthz`
 
-- `src/data/cleaner.py` for import normalization and cleanup
-- `src/data/validator.py` for schema validation
-- `src/analytics/health_score.py` for heuristic scoring
-- `src/analytics/insights.py` for deterministic summaries
+On the Environment page, configure:
 
-## Deployment notes
+- `MONGODB_URI`: a valid Atlas connection URI copied from Atlas **Connect → Drivers**. Replace the password placeholder with the database user's password and URL-encode special characters. Do not include angle brackets around the password.
+- `MONGODB_DATABASE`: `finsight`
+- `AUTH_SECRET`: a private random value of at least 32 characters. Do not reuse the MongoDB password.
+- `COOKIE_SECURE`: `true`
+- `COOKIE_SAMESITE`: `lax`
 
-### Deploy the complete app on Render
+Save the variables and deploy the latest commit. A successful deployment should serve the sign-in page at `/`; `/api/health` should return `{"status":"ok","service":"finsight-api"}`. The free Render instance can sleep when idle, so the first request after inactivity may be delayed.
 
-The repository includes `render.yaml` for a single Render Web Service. The service builds the Vite frontend and serves it from FastAPI on the same origin as `/api`, so the browser does not need cross-origin cookies or a separate frontend host.
+### Render Blueprint
 
-1. In Render, create a Blueprint from this repository, or update the existing Web Service with the commands below.
-2. Set the build command to `pip install -r requirements.txt && npm --prefix frontend ci && npm --prefix frontend run build`.
-3. Keep the start command as `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` and set the health check path to `/healthz`.
-4. Set `MONGODB_URI` to the Atlas connection string and `MONGODB_DATABASE` to `finsight`. Set `AUTH_SECRET` to a random secret with at least 32 characters. Keep the cookie settings from `render.yaml` (`COOKIE_SECURE=true`, `COOKIE_SAMESITE=lax`).
-5. Deploy. The service root should show the FinSight sign-in page; `/api/health` should return `{"status":"ok","service":"finsight-api"}`.
+Alternatively, create or sync a Blueprint from `render.yaml`. It defines the Python web service, build/start commands, `/healthz`, generated `AUTH_SECRET`, and asks for `MONGODB_URI`. The application repository does not contain production secret values.
 
-Use MongoDB (or another persistent database) on Render. The default local SQLite file is not durable across free-service restarts and redeploys.
+## Troubleshooting the current Render deployment
 
-The current `vercel.json` builds the Vite frontend and routes `/api/*` to the FastAPI function in `api/index.py`. Both run under the same Vercel origin, so leave `VITE_API_URL` unset or set it to `/api`.
+- **Root page returns `{"detail":"Not Found"}`:** that deployment is serving only the API or is running code from before the static frontend mount. Deploy the latest `main` commit with the build command above; the frontend build must create `frontend/dist/index.html`.
+- **Logs say MongoDB DNS lookup failed for `_mongodb._tcp...`:** the hostname in `MONGODB_URI` does not resolve. Copy a fresh connection URI from the correct, active Atlas cluster and update the Render variable. Also check the Atlas database user and Network Access settings. The app now fails visibly on Render instead of silently switching to non-persistent SQLite.
+- **`/api/health` returns 503 or Render marks the deployment unhealthy:** check the API runtime logs and MongoDB URI/cluster availability.
+- **Sign-up or sign-in returns 503:** confirm `AUTH_SECRET` is set and is at least 32 characters, then verify MongoDB is reachable.
+- **Browser shows an old build:** trigger a deploy of the latest `main` commit and hard-refresh the page after Render reports it Live.
 
-Set these variables in the Vercel project for every environment you deploy (at least Production):
+## Vercel
 
-- `AUTH_SECRET`: a random secret at least 32 characters long.
-- `MONGODB_URI`: the MongoDB Atlas connection string, with a URL-encoded database password.
-- `MONGODB_DATABASE`: `finsight`.
-- Leave `DATABASE_URL` unset when using MongoDB.
+The repository also contains Vercel configuration. For Vercel, set `AUTH_SECRET`, `MONGODB_URI`, and `MONGODB_DATABASE` in the Vercel project environment and deploy the frontend and API from the same project. Values configured only in Render are not automatically available to Vercel, and vice versa. The Render instructions above are the primary deployment path for this repository.
 
-The Vercel function reads Vercel environment variables; values configured only on Render or in a local `.env` file are not passed to it. Redeploy after changing Vercel environment variables. The app sets secure cookies automatically on Vercel; `COOKIE_SAMESITE=lax` is suitable for the same-origin setup.
+## License and use
 
-### Optional Render API
-
-To run the API on Render instead, set the Vercel `/api/*` rewrite destination to `https://<your-render-service>.onrender.com/api/:path*` and keep `VITE_API_URL` unset or set to `/api`. Configure `AUTH_SECRET`, `MONGODB_URI`, `MONGODB_DATABASE`, `CORS_ORIGINS`, `COOKIE_SAMESITE`, and `COOKIE_SECURE` on the Render service. The current Vercel rewrite targets the Vercel function, so Render is not used by the frontend unless you switch that route.
-
-For a SQL deployment, set `DATABASE_URL` to a persistent PostgreSQL connection string. Local SQLite storage is suitable for development, not persistent hosting.
-
-## Disclaimer
-
-FinSight is an educational financial tool. It does not replace professional financial advice, tax advice, or credit scoring. Scores and insights are informational summaries, not financial recommendations.
+FinSight is an educational personal finance tool. Its summaries and scores are informational and are not financial, tax, or credit advice.
