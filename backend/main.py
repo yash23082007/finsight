@@ -10,6 +10,7 @@ import secrets
 import time
 import uuid
 from datetime import date
+from pathlib import Path
 from typing import Any, Generator, Optional
 
 import pandas as pd
@@ -17,6 +18,7 @@ from dotenv import find_dotenv, load_dotenv
 from fastapi import Cookie, Depends, FastAPI, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -619,3 +621,10 @@ def export_csv(db: Session = Depends(get_db), user: User = Depends(current_user)
     frame.to_csv(stream, index=False)
     stream.seek(0)
     return StreamingResponse(iter([stream.getvalue()]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=finsight-transactions.csv"})
+
+
+# Render runs the API and frontend from one web service. The Vite build is
+# produced during deployment; mounting it last keeps all /api routes above it.
+FRONTEND_DIST = Path(APP_DIR) / "frontend" / "dist"
+if (FRONTEND_DIST / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

@@ -117,6 +117,7 @@ class Store:
     def __init__(self) -> None:
         uri = (os.getenv("MONGODB_URI") or "").strip()
         database_name = (os.getenv("MONGODB_DATABASE") or "finsight").strip() or "finsight"
+        running_on_render = (os.getenv("RENDER") or "").strip().lower() == "true"
         self.mongo = None
         if uri:
             try:
@@ -125,8 +126,17 @@ class Store:
                 self.mongo = candidate
                 logger.info("Successfully connected to MongoDB (%s)", database_name)
             except Exception as exc:
+                if running_on_render:
+                    raise RuntimeError(
+                        "MongoDB is configured but unavailable. Check MONGODB_URI, "
+                        "the Atlas cluster status, and Atlas network access settings."
+                    ) from exc
                 logger.warning("MongoDB unavailable (%s). Falling back to SQLite database.", exc)
                 self.mongo = None
+        elif running_on_render:
+            raise RuntimeError(
+                "MONGODB_URI must be configured on Render; its local SQLite filesystem is ephemeral."
+            )
 
         if not self.mongo:
             init_db()

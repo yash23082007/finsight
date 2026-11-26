@@ -150,6 +150,18 @@ The main data and analytics modules are:
 
 ## Deployment notes
 
+### Deploy the complete app on Render
+
+The repository includes `render.yaml` for a single Render Web Service. The service builds the Vite frontend and serves it from FastAPI on the same origin as `/api`, so the browser does not need cross-origin cookies or a separate frontend host.
+
+1. In Render, create a Blueprint from this repository, or update the existing Web Service with the commands below.
+2. Set the build command to `pip install -r requirements.txt && npm --prefix frontend ci && npm --prefix frontend run build`.
+3. Keep the start command as `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` and set the health check path to `/healthz`.
+4. Set `MONGODB_URI` to the Atlas connection string and `MONGODB_DATABASE` to `finsight`. Set `AUTH_SECRET` to a random secret with at least 32 characters. Keep the cookie settings from `render.yaml` (`COOKIE_SECURE=true`, `COOKIE_SAMESITE=lax`).
+5. Deploy. The service root should show the FinSight sign-in page; `/api/health` should return `{"status":"ok","service":"finsight-api"}`.
+
+Use MongoDB (or another persistent database) on Render. The default local SQLite file is not durable across free-service restarts and redeploys.
+
 The current `vercel.json` builds the Vite frontend and routes `/api/*` to the FastAPI function in `api/index.py`. Both run under the same Vercel origin, so leave `VITE_API_URL` unset or set it to `/api`.
 
 Set these variables in the Vercel project for every environment you deploy (at least Production):
