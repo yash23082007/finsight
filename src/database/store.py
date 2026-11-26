@@ -87,9 +87,13 @@ class MongoStore:
         return pd.DataFrame(rows)
 
     def replace_transactions(self, user_id: int, documents: list[dict[str, Any]]) -> None:
-        self.transactions.delete_many({"user_id": user_id})
-        if documents:
-            self.transactions.insert_many(documents)
+        # Replace a user's import as one MongoDB transaction. If insertion fails,
+        # the existing transaction list remains intact.
+        with self.client.start_session() as session:
+            with session.start_transaction():
+                self.transactions.delete_many({"user_id": user_id}, session=session)
+                if documents:
+                    self.transactions.insert_many(documents, session=session)
 
     def list_budgets(self, user_id: int, month_year: str | None = None) -> list[dict[str, Any]]:
         query: dict[str, Any] = {"user_id": user_id}

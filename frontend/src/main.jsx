@@ -63,7 +63,15 @@ function Root() {
   if (checking) return <div className="auth-shell"><div className="auth-card"><div className="brand"><span className="brand-mark">F</span><span>finsight</span></div><p>Loading your secure workspace...</p></div></div>;
   if (authError) return <div className="auth-shell"><div className="auth-card"><div className="brand"><span className="brand-mark">F</span><span>finsight</span></div><h1>Service unavailable</h1><p className="auth-copy">FinSight could not reach its API. Check the API deployment and try again.</p><button className="primary-button auth-submit" onClick={() => window.location.reload()}>Retry connection</button></div></div>;
   if (!user) return <AuthScreen onAuthenticated={setUser} />;
-  return <App user={user} onLogout={() => api.post('/auth/logout').finally(() => setUser(null))} />;
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+      setUser(null);
+    } catch (error) {
+      window.alert(formatApiError(error, 'Could not sign out. Please try again.'));
+    }
+  };
+  return <App user={user} onLogout={logout} />;
 }
 
 function AuthScreen({ onAuthenticated }) {
@@ -129,10 +137,16 @@ function App({ user, onLogout }) {
     let cutoff = null;
     if (dateRange === 'Last 6 months') {
       cutoff = new Date();
+      const day = cutoff.getDate();
+      cutoff.setDate(1);
       cutoff.setMonth(cutoff.getMonth() - 6);
+      cutoff.setDate(Math.min(day, new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate()));
     } else if (dateRange === 'Last 12 months') {
       cutoff = new Date();
+      const day = cutoff.getDate();
+      cutoff.setDate(1);
       cutoff.setMonth(cutoff.getMonth() - 12);
+      cutoff.setDate(Math.min(day, new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate()));
     }
     return transactions.filter((transaction) => {
       const txDate = transaction.date instanceof Date && !isNaN(transaction.date) ? transaction.date : new Date(transaction.date);

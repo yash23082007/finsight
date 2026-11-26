@@ -147,7 +147,6 @@ class UserResponse(BaseModel):
 
 
 class AuthResponse(BaseModel):
-    token: Optional[str] = None
     user: UserResponse
 
 
@@ -325,7 +324,7 @@ def signup(payload: AuthPayload, response: Response, db: Session = Depends(get_d
         user = store.mongo.create_user(email, payload.name or email.split("@")[0].title(), password_hash(payload.password))
         token = make_token(user)
         set_auth_cookie(response, token)
-        return AuthResponse(token=token, user=UserResponse(**{key: user[key] for key in ("id", "email", "name")}))
+        return AuthResponse(user=UserResponse(**{key: user[key] for key in ("id", "email", "name")}))
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists")
     user = User(email=email, name=payload.name or email.split("@")[0].title(), password_hash=password_hash(payload.password))
@@ -334,7 +333,7 @@ def signup(payload: AuthPayload, response: Response, db: Session = Depends(get_d
     db.refresh(user)
     token = make_token(user)
     set_auth_cookie(response, token)
-    return AuthResponse(token=token, user=UserResponse.model_validate(user, from_attributes=True))
+    return AuthResponse(user=UserResponse.model_validate(user, from_attributes=True))
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
@@ -346,13 +345,13 @@ def login(payload: AuthPayload, response: Response, db: Session = Depends(get_db
             raise HTTPException(status_code=401, detail="Invalid email or password")
         token = make_token(user)
         set_auth_cookie(response, token)
-        return AuthResponse(token=token, user=UserResponse(**{key: user[key] for key in ("id", "email", "name")}))
+        return AuthResponse(user=UserResponse(**{key: user[key] for key in ("id", "email", "name")}))
     user = db.query(User).filter(User.email == email).first()
     if not user or not password_matches(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     token = make_token(user)
     set_auth_cookie(response, token)
-    return AuthResponse(token=token, user=UserResponse.model_validate(user, from_attributes=True))
+    return AuthResponse(user=UserResponse.model_validate(user, from_attributes=True))
 
 
 @app.post("/api/auth/logout", status_code=204)

@@ -25,7 +25,7 @@ export function formatApiError(error, fallback = 'Something went wrong. Please t
   if (responseMessage) return responseMessage;
   if (error?.response?.status) return `${fallback} (API returned HTTP ${error.response.status}.)`;
   if (error?.code === 'ERR_NETWORK' || error?.request) {
-    return 'Could not reach the FinSight API. Check the Vercel /api rewrite and Render service logs.';
+    return 'Could not reach the FinSight API. Check the API URL and deployment logs.';
   }
   return fallback;
 }

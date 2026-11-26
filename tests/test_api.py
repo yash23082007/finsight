@@ -29,6 +29,9 @@ def test_auth_workflow(client):
     user_data = res.json()["user"]
     assert user_data["email"] == email
     assert user_data["name"] == "Test User"
+    # Session credentials must only be sent in the HTTP-only cookie.
+    assert "token" not in res.json()
+    assert "httponly" in res.headers["set-cookie"].lower()
     
     # 2. Duplicate signup should fail
     dup = client.post("/api/auth/signup", json={"email": email, "password": password, "name": "Test User"})
@@ -45,6 +48,7 @@ def test_auth_workflow(client):
     # 5. Login
     login_res = client.post("/api/auth/login", json={"email": email, "password": password})
     assert login_res.status_code == 200
+    assert "token" not in login_res.json()
 
     # 6. Invalid login
     bad_login = client.post("/api/auth/login", json={"email": email, "password": "WrongPassword!"})
