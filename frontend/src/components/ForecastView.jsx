@@ -98,22 +98,22 @@ export default function ForecastView() {
             <AreaChart data={forecast.projections} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
               <defs>
                 <linearGradient id="boundFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#94a3b8" stopOpacity={0.2} />
-                  <stop offset="100%" stopColor="#94a3b8" stopOpacity={0.05} />
+                  <stop offset="0%" stopColor="#9faea0" stopOpacity={0.2} />
+                  <stop offset="100%" stopColor="#9faea0" stopOpacity={0.05} />
                 </linearGradient>
               </defs>
-              <CartesianGrid vertical={false} stroke="#f1f5f9" />
-              <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+              <CartesianGrid vertical={false} stroke="#e9e9e3" />
+              <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#8b918b' }} />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: '#8b918b' }}
                 tickFormatter={(v) => `₹${compactCurrency.format(v)}`}
               />
               <Tooltip formatter={(v) => currency.format(v)} />
-              <Area type="monotone" dataKey="upper_bound" stroke="#94a3b8" strokeDasharray="3 3" fill="url(#boundFill)" name="Upper Bound" />
-              <Area type="monotone" dataKey="projected_expense" stroke="#f43f5e" strokeWidth={2.5} fill="none" name="Projected Expense" />
-              <Area type="monotone" dataKey="projected_income" stroke="#10b981" strokeWidth={2.5} fill="none" name="Projected Income" />
+              <Area type="monotone" dataKey="upper_bound" stroke="#9faea0" strokeDasharray="3 3" fill="url(#boundFill)" name="Upper Bound" />
+              <Area type="monotone" dataKey="projected_expense" stroke="#d95d39" strokeWidth={2.5} fill="none" name="Projected Expense" />
+              <Area type="monotone" dataKey="projected_income" stroke="#2f6f68" strokeWidth={2.5} fill="none" name="Projected Income" />
             </AreaChart>
           </ResponsiveContainer>
         </div>

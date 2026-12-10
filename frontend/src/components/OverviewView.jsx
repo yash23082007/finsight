@@ -24,7 +24,7 @@ import {
 } from 'recharts';
 import api from '../api';
 
-const COLORS = ['#10b981', '#0d9488', '#6366f1', '#f59e0b', '#ec4899', '#8b5cf6', '#3b82f6'];
+const COLORS = ['#d95d39', '#2f6f68', '#e7a83f', '#6574a8', '#a85b78', '#6a8f62', '#9a7654'];
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const compactCurrency = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -157,20 +157,20 @@ export default function OverviewView({ user, onAddTransaction }) {
               <AreaChart data={summary.monthly} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
                 <defs>
                   <linearGradient id="incomeArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#0d9488" stopOpacity={0.25} />
-                    <stop offset="100%" stopColor="#0d9488" stopOpacity={0.0} />
+                    <stop offset="0%" stopColor="#2f6f68" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="#2f6f68" stopOpacity={0.0} />
                   </linearGradient>
                   <linearGradient id="expenseArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.2} />
-                    <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.0} />
+                    <stop offset="0%" stopColor="#d95d39" stopOpacity={0.2} />
+                    <stop offset="100%" stopColor="#d95d39" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                <CartesianGrid vertical={false} stroke="#e9e9e3" />
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 11 }} />
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  tick={{ fill: '#8b918b', fontSize: 11 }}
                   tickFormatter={(val) => `₹${compactCurrency.format(val)}`}
                 />
                 <Tooltip
@@ -178,12 +178,12 @@ export default function OverviewView({ user, onAddTransaction }) {
                   contentStyle={{
                     backgroundColor: '#fff',
                     borderRadius: '8px',
-                    border: '1px solid #e2e8f0',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
+                    border: '1px solid #e5e6df',
+                    boxShadow: '0 4px 12px rgba(38,53,42,0.08)',
                   }}
                 />
-                <Area type="monotone" dataKey="income" stroke="#0d9488" strokeWidth={2.5} fill="url(#incomeArea)" />
-                <Area type="monotone" dataKey="expenses" stroke="#f43f5e" strokeWidth={2.5} fill="url(#expenseArea)" />
+                <Area type="monotone" dataKey="income" stroke="#2f6f68" strokeWidth={2.5} fill="url(#incomeArea)" />
+                <Area type="monotone" dataKey="expenses" stroke="#d95d39" strokeWidth={2.5} fill="url(#expenseArea)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>

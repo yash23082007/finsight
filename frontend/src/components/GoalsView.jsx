@@ -298,20 +298,20 @@ export default function GoalsView() {
                     <AreaChart data={simResult.projected_balance_timeline} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                       <defs>
                         <linearGradient id="simFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#6366f1" stopOpacity={0.3} />
-                          <stop offset="100%" stopColor="#6366f1" stopOpacity={0.0} />
+                          <stop offset="0%" stopColor="#2f6f68" stopOpacity={0.3} />
+                          <stop offset="100%" stopColor="#2f6f68" stopOpacity={0.0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                      <CartesianGrid vertical={false} stroke="#e5e8e2" />
+                      <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#8a928b' }} />
                       <YAxis
                         axisLine={false}
                         tickLine={false}
-                        tick={{ fontSize: 10, fill: '#94a3b8' }}
+                        tick={{ fontSize: 10, fill: '#8a928b' }}
                         tickFormatter={(v) => `₹${compactCurrency.format(v)}`}
                       />
                       <Tooltip formatter={(v) => currency.format(v)} />
-                      <Area type="monotone" dataKey="projected_balance" stroke="#6366f1" strokeWidth={2} fill="url(#simFill)" />
+                      <Area type="monotone" dataKey="projected_balance" stroke="#2f6f68" strokeWidth={2} fill="url(#simFill)" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
