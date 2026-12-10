@@ -492,8 +492,23 @@ export default function TransactionsView({ onRefresh }) {
                   <div className="text-slate-600">
                     Format: <span className="font-semibold">{importPreview.format}</span> · Found{' '}
                     <span className="font-semibold text-emerald-600">{importPreview.valid_rows} valid transactions</span>
+                    {' '}· {importPreview.invalid_rows} invalid rows will be skipped
                   </div>
                 </div>
+
+                {importPreview.row_errors?.length > 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+                    <p className="font-semibold">Rows that will be skipped</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                      {importPreview.row_errors.map(({ row, errors }) => (
+                        <li key={row}>Row {row}: {errors.join('; ')}</li>
+                      ))}
+                    </ul>
+                    {importPreview.row_errors_truncated && (
+                      <p className="mt-2">More row issues were omitted from this preview.</p>
+                    )}
+                  </div>
+                )}
 
                 <div className="border border-slate-200 rounded-lg max-h-48 overflow-y-auto">
                   <table className="data-table text-xs">

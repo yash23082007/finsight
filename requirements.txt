@@ -9,4 +9,5 @@ pydantic>=2.9,<3
 python-multipart>=0.0.9,<1
 pymongo>=4.10,<5
 openpyxl>=3.1.0
+xlrd>=2.0.1
 pypdf>=5.0.0

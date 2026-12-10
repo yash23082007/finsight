@@ -45,6 +45,26 @@ def test_data_cleaner():
     assert df_clean.iloc[1]['amount'] == 1250.5
     assert 'transaction_id' in df_clean.columns
 
+
+def test_cleaner_reports_invalid_rows_once_with_field_errors():
+    df = pd.DataFrame({
+        "date": ["2026-11-01", "not-a-date", "2026-11-03", "2026-11-04"],
+        "description": ["Valid", "Bad date and amount", "Invalid type", ""],
+        "amount": ["12.34", "not-money", "4.00", "5.00"],
+        "type": ["Expense", "Expense", "Unknown", "Expense"],
+    })
+
+    cleaned, report = DataCleaner.clean_data(df)
+
+    assert len(cleaned) == 1
+    assert report["invalid_rows_removed"] == 3
+    assert report["row_errors"] == [
+        {"row": 2, "errors": ["Date is missing or invalid", "Amount is missing, invalid, or non-finite"]},
+        {"row": 3, "errors": ["Transaction type must be income or expense"]},
+        {"row": 4, "errors": ["Description is missing"]},
+    ]
+
+
 def test_cleaner_preserves_iso_and_day_first_dates():
     df = pd.DataFrame({
         'date': ['2026-11-01', '01/11/2026'],

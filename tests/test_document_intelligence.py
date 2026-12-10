@@ -1,10 +1,12 @@
 import io
 import uuid
+from decimal import Decimal
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from src.data import document_parser
 from src.data.document_parser import DocumentParser, MerchantNormalizer, UPIParser
 
 
@@ -53,6 +55,35 @@ def test_excel_document_parsing():
     assert len(parsed) == 2
     assert "amount" in parsed.columns
     assert "type" in parsed.columns
+
+
+def test_pdf_statement_amounts_are_parsed_as_decimal(monkeypatch):
+    class Page:
+        def extract_text(self):
+            return "15/10/2026 UPI/Zomato/12345 1,234.50 Dr 12500.00"
+
+    class Reader:
+        def __init__(self, _content):
+            self.pages = [Page()]
+
+    monkeypatch.setattr(document_parser, "PdfReader", Reader)
+
+    parsed = DocumentParser.parse_file("statement.pdf", b"pdf")
+
+    assert parsed.loc[0, "amount"] == Decimal("1234.50")
+    assert isinstance(parsed.loc[0, "amount"], Decimal)
+
+
+def test_excel_split_debit_credit_amounts_are_parsed_as_decimal():
+    parsed = DocumentParser._standardize_columns(pd.DataFrame({
+        "date": ["2026-10-01", "2026-10-02"],
+        "description": ["Debit purchase", "Credit salary"],
+        "debit_amount": ["₹1,234.50", None],
+        "credit_amount": [None, "Rs. 50,000.00"],
+    }))
+
+    assert parsed["amount"].tolist() == [Decimal("1234.50"), Decimal("50000.00")]
+    assert parsed["type"].tolist() == ["Expense", "Income"]
 
 
 def test_batch_import_and_rollback_workflow(client):

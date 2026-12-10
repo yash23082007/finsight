@@ -313,6 +313,67 @@ def test_admin_can_access_admin_metrics(client):
     assert response.status_code == 200
     assert response.json()["revenue_metrics_available"] is False
 
+def test_import_preview_reports_bad_rows_and_uses_merchant_rules_for_blank_fields(client):
+    email = f"quality_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Quality User"})
+
+    csv_content = (
+        "date,description,amount,type,category,payment_method,merchant\n"
+        "2026-11-01,UPI/DR/432109876543/SWIGGY/ICICI/swiggy@icici/Order123,450.00,Expense,,,\n"
+        "not-a-date,Bad date and amount,not-money,Expense,,,\n"
+        "2026-11-03,Invalid type,4.00,Unknown,,,\n"
+        "2026-11-04,,5.00,Expense,,,\n"
+    )
+    files = {"file": ("quality.csv", csv_content.encode("utf-8"), "text/csv")}
+    preview = client.post("/api/import/preview", files=files)
+
+    assert preview.status_code == 200
+    preview_data = preview.json()
+    assert preview_data["valid_rows"] == 1
+    assert preview_data["invalid_rows"] == 3
+    assert preview_data["row_errors"] == [
+        {"row": 2, "errors": ["Date is missing or invalid", "Amount is missing, invalid, or non-finite"]},
+        {"row": 3, "errors": ["Transaction type must be income or expense"]},
+        {"row": 4, "errors": ["Description is missing"]},
+    ]
+    assert preview_data["preview_rows"][0]["amount"] == "450.00"
+    assert preview_data["preview_rows"][0]["merchant"] == "Swiggy"
+    assert preview_data["preview_rows"][0]["category"] == "Food & Dining"
+    assert preview_data["preview_rows"][0]["payment_method"] == "UPI"
+
+    imported = client.post(
+        "/api/import",
+        files={"file": ("quality.csv", csv_content.encode("utf-8"), "text/csv")},
+        data={"confirm": "true"},
+    )
+    assert imported.status_code == 200
+    assert imported.json()["imported"] == 1
+    assert imported.json()["report"]["invalid_rows_removed"] == 3
+    transaction = client.get("/api/transactions").json()[0]
+    assert transaction["merchant"] == "Swiggy"
+    assert transaction["category"] == "Food & Dining"
+    assert transaction["categorization_confidence"] is None
+
+
+def test_import_preview_shows_bounded_errors_when_every_row_is_invalid(client):
+    email = f"invalid_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Invalid User"})
+    rows = ["date,description,amount,type"] + ["not-a-date,,not-money,Unknown"] * 51
+
+    response = client.post(
+        "/api/import/preview",
+        files={"file": ("invalid.csv", "\n".join(rows).encode("utf-8"), "text/csv")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["valid_rows"] == 0
+    assert data["invalid_rows"] == 51
+    assert len(data["row_errors"]) == 50
+    assert data["row_errors_truncated"] is True
+    assert data["preview_rows"] == []
+
+
 def test_csv_import_export(client):
     email = f"user_{uuid.uuid4().hex[:8]}@example.com"
     client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "CSV User"})
@@ -347,6 +408,7 @@ def test_csv_import_export(client):
     # Check transactions imported
     txs = client.get("/api/transactions")
     assert len(txs.json()) == 2
+    assert all(transaction["categorization_confidence"] is None for transaction in txs.json())
 
     # Re-importing the same statement is idempotent and preserves existing rows.
     repeated = client.post(

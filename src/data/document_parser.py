@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import re
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 import pandas as pd
 from pypdf import PdfReader
@@ -222,8 +222,10 @@ class DocumentParser:
                 if not amt_clean:
                     continue
                 try:
-                    amt = float(amt_clean)
-                except ValueError:
+                    amt = Decimal(amt_clean)
+                    if not amt.is_finite():
+                        continue
+                except (InvalidOperation, ValueError):
                     continue
 
                 tx_type = "Expense"
@@ -273,20 +275,35 @@ class DocumentParser:
                     date_val = row.get("date")
                     desc = row.get("description", "Unknown")
 
-                    if pd.notna(credit) and float(str(credit).replace(",", "") or 0) > 0:
+                    credit_amount = cls._parse_amount(credit)
+                    debit_amount = cls._parse_amount(debit)
+                    if credit_amount is not None and credit_amount > 0:
                         records.append({
                             "date": date_val,
                             "description": desc,
-                            "amount": float(str(credit).replace(",", "")),
+                            "amount": credit_amount,
                             "type": "Income",
                         })
-                    elif pd.notna(debit) and float(str(debit).replace(",", "") or 0) > 0:
+                    elif debit_amount is not None and debit_amount > 0:
                         records.append({
                             "date": date_val,
                             "description": desc,
-                            "amount": float(str(debit).replace(",", "")),
+                            "amount": debit_amount,
                             "type": "Expense",
                         })
                 return pd.DataFrame(records)
 
         return standard_df
+
+    @staticmethod
+    def _parse_amount(value: Any) -> Optional[Decimal]:
+        if pd.isna(value):
+            return None
+        normalized = str(value).strip()
+        normalized = re.sub(r"^(?:rs\.?|inr)\s*", "", normalized, flags=re.IGNORECASE)
+        normalized = re.sub(r"[₹$€£¥,\s]", "", normalized)
+        try:
+            amount = Decimal(normalized)
+        except (InvalidOperation, ValueError):
+            return None
+        return amount if amount.is_finite() else None

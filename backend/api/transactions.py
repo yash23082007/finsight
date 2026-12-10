@@ -28,6 +28,21 @@ from src.database.models import ImportBatch, Transaction, User
 from src.database.repository import Repository
 
 router = APIRouter(prefix="/api", tags=["transactions"])
+MAX_IMPORT_ROW_ERRORS = 50
+
+
+def _has_optional_value(value: Any, unavailable: set[str] | None = None) -> bool:
+    if value is None or pd.isna(value):
+        return False
+    normalized = str(value).strip().casefold()
+    return normalized not in {"", "unknown", "nan", "none", *(unavailable or set())}
+
+
+def _limit_row_errors(report: dict[str, Any]) -> dict[str, Any]:
+    errors = report.get("row_errors", [])
+    report["row_errors"] = errors[:MAX_IMPORT_ROW_ERRORS]
+    report["row_errors_truncated"] = len(errors) > MAX_IMPORT_ROW_ERRORS
+    return report
 
 
 def load_dataframe(
@@ -57,14 +72,23 @@ def load_dataframe(
         norm = MerchantNormalizer.normalize(raw_desc)
 
         # Merge user category if user explicitly supplied it in CSV and it's not 'Other'
-        final_category = str(row.get("category", "")).strip()
-        if not final_category or final_category.lower() in ("other", "nan", "none"):
+        final_category = row.get("category", "")
+        if not _has_optional_value(final_category, {"other"}):
             final_category = norm["category"]
+        else:
+            final_category = str(final_category).strip()
 
-        final_merchant = str(row.get("merchant", "")).strip() or norm["merchant"]
-        final_payment_method = str(row.get("payment_method", "")).strip()
-        if not final_payment_method or final_payment_method.lower() in ("other", "nan", "none"):
+        final_merchant = row.get("merchant", "")
+        if not _has_optional_value(final_merchant, {"other"}):
+            final_merchant = norm["merchant"]
+        else:
+            final_merchant = str(final_merchant).strip()
+
+        final_payment_method = row.get("payment_method", "")
+        if not _has_optional_value(final_payment_method, {"other"}):
             final_payment_method = norm["payment_method"]
+        else:
+            final_payment_method = str(final_payment_method).strip()
 
         if transaction_id.lower() in {"", "nan", "none"} or transaction_id in used_ids:
             stable_fields = {
@@ -99,7 +123,7 @@ def load_dataframe(
             notes=str(row.get("notes", "")),
             source_document=source_filename,
             import_batch_id=batch_id,
-            categorization_confidence=0.85 if norm["merchant"] else 0.50,
+            categorization_confidence=None,
             user_id=user_id,
         )
         if store.mongo:
@@ -154,6 +178,7 @@ def load_dataframe(
             raise
 
     report["duplicates_skipped"] = len(transactions) - len(new_transactions)
+    _limit_row_errors(report)
     return {
         "imported": len(new_transactions),
         "batch_id": batch_id,
@@ -294,15 +319,21 @@ async def preview_statement(
 ) -> dict[str, Any]:
     frame, filename = await parse_uploaded_file(file)
     cleaned, report = DataCleaner.clean_data(frame)
-    if cleaned.empty:
-        raise HTTPException(status_code=422, detail="No valid transactions found in the file. Please check dates and amounts.")
 
     preview_rows = []
     for _, row in cleaned.head(20).iterrows():
         raw_desc = str(row.get("description", "Unknown"))
         norm = MerchantNormalizer.normalize(raw_desc)
-        cat = str(row.get("category", "")).strip() or norm["category"]
-        merch = str(row.get("merchant", "")).strip() or norm["merchant"]
+        category = row.get("category", "")
+        cat = str(category).strip() if _has_optional_value(category, {"other"}) else norm["category"]
+        merchant = row.get("merchant", "")
+        merch = str(merchant).strip() if _has_optional_value(merchant, {"other"}) else norm["merchant"]
+        payment_method = row.get("payment_method", "")
+        payment_method = (
+            str(payment_method).strip()
+            if _has_optional_value(payment_method, {"other"})
+            else norm["payment_method"]
+        )
 
         preview_rows.append({
             "date": pd.to_datetime(row["date"]).date().isoformat(),
@@ -310,18 +341,21 @@ async def preview_statement(
             "normalized_description": norm["normalized_description"],
             "merchant": merch,
             "category": cat,
-            "amount": round(float(row["amount"]), 2),
+            "amount": format(Decimal(str(row["amount"])).quantize(Decimal("0.01")), "f"),
             "type": str(row.get("type", "Expense")),
-            "payment_method": norm["payment_method"],
+            "payment_method": payment_method,
             "vpa": norm["vpa"],
         })
 
+    row_errors = report.get("row_errors", [])
     return {
         "filename": filename,
         "format": filename.split(".")[-1].upper(),
         "rows_read": len(frame),
         "valid_rows": len(cleaned),
         "invalid_rows": report["invalid_rows_removed"],
+        "row_errors": row_errors[:MAX_IMPORT_ROW_ERRORS],
+        "row_errors_truncated": len(row_errors) > MAX_IMPORT_ROW_ERRORS,
         "preview_rows": preview_rows,
         "preview_truncated": len(cleaned) > len(preview_rows),
     }

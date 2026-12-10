@@ -19,16 +19,19 @@ class DataCleaner:
             "initial_rows": len(df),
             "duplicates_removed": 0,
             "missing_values_handled": 0,
-            "invalid_rows_removed": 0
+            "invalid_rows_removed": 0,
+            "row_errors": [],
         }
         
-        # Copy to avoid SettingWithCopyWarning
         df_clean = df.copy()
-        
-        # Normalize column names
         df_clean.columns = df_clean.columns.astype(str).str.lower().str.strip()
-        
-        # Handle date parsing
+
+        parsed_dates = []
+        parsed_amounts = []
+        normalized_types = []
+        valid_positions = []
+        row_errors = []
+
         if 'date' in df_clean.columns:
             raw_dates = df_clean['date'].astype('string').str.strip()
             iso_dates = raw_dates.str.match(r'^\d{4}-\d{1,2}-\d{1,2}(?:[T ].*)?$', na=False)
@@ -39,44 +42,70 @@ class DataCleaner:
             parsed_dates.loc[~iso_dates] = pd.to_datetime(
                 raw_dates.loc[~iso_dates], errors='coerce', format='mixed', dayfirst=True
             )
-            df_clean['date'] = parsed_dates
-            invalid_dates = int(df_clean['date'].isna().sum())
-            if invalid_dates > 0:
-                report["invalid_rows_removed"] += invalid_dates
-                df_clean = df_clean.dropna(subset=['date'])
-                
-        # Handle amount parsing
-        if 'amount' in df_clean.columns:
-            def parse_amount(value):
-                if pd.isna(value):
-                    return None
-                normalized = re.sub(r"[₹$€£¥,\s]", "", str(value))
-                try:
-                    amount = Decimal(normalized)
-                    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if amount.is_finite() else None
-                except (InvalidOperation, ValueError):
-                    return None
+        else:
+            parsed_dates = pd.Series(pd.NaT, index=df_clean.index, dtype='datetime64[ns]')
 
-            df_clean['amount'] = df_clean['amount'].map(parse_amount)
-            
-            invalid_amounts = int(df_clean['amount'].isna().sum())
-            if invalid_amounts > 0:
-                report["invalid_rows_removed"] += invalid_amounts
-                df_clean = df_clean.dropna(subset=['amount'])
-                
-            # Ensure positive amounts
-            df_clean['amount'] = df_clean['amount'].abs()
-            
-        # Standardize strings
-        string_cols = ['description', 'category', 'merchant', 'payment_method', 'type']
-        for col in string_cols:
+        def parse_amount(value):
+            if pd.isna(value):
+                return None
+            normalized = str(value).strip()
+            normalized = re.sub(r"^(?:rs\.?|inr)\s*", "", normalized, flags=re.IGNORECASE)
+            normalized = re.sub(r"[₹$€£¥,\s]", "", normalized)
+            try:
+                amount = Decimal(normalized)
+                return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if amount.is_finite() else None
+            except (InvalidOperation, ValueError):
+                return None
+
+        for position, (_, row) in enumerate(df_clean.iterrows()):
+            errors = []
+            parsed_date = parsed_dates.iloc[position]
+            if pd.isna(parsed_date):
+                errors.append("Date is missing or invalid")
+
+            amount = parse_amount(row.get("amount"))
+            if amount is None:
+                errors.append("Amount is missing, invalid, or non-finite")
+
+            raw_description = row.get("description")
+            description = "" if pd.isna(raw_description) else str(raw_description).strip()
+            if description.casefold() in {"", "nan", "none"}:
+                errors.append("Description is missing")
+
+            raw_type = row.get("type")
+            transaction_type = "" if pd.isna(raw_type) else str(raw_type).strip().casefold()
+            if transaction_type not in {"income", "expense"}:
+                errors.append("Transaction type must be income or expense")
+            else:
+                transaction_type = transaction_type.title()
+
+            if errors:
+                row_errors.append({"row": position + 1, "errors": errors})
+                continue
+
+            valid_positions.append(position)
+            parsed_amounts.append(amount.copy_abs())
+            normalized_types.append(transaction_type)
+
+        report["invalid_rows_removed"] = len(row_errors)
+        report["row_errors"] = row_errors
+
+        df_clean = df_clean.iloc[valid_positions].copy()
+        df_clean["date"] = parsed_dates.iloc[valid_positions].to_numpy()
+        df_clean["amount"] = parsed_amounts
+        df_clean["type"] = normalized_types
+
+        for col in ('description', 'category', 'merchant', 'payment_method'):
             if col in df_clean.columns:
-                df_clean[col] = df_clean[col].astype(str).str.strip().str.title()
-                df_clean[col] = df_clean[col].replace(['Nan', 'None', ''], 'Unknown')
-                
-        # Ensure type is strictly Income or Expense
-        if 'type' in df_clean.columns:
-            df_clean['type'] = df_clean['type'].apply(lambda x: x if x in ['Income', 'Expense'] else 'Expense')
+                def normalize_optional(value):
+                    if pd.isna(value):
+                        return "Unknown"
+                    normalized = str(value).strip()
+                    if normalized.casefold() in {"", "nan", "none"}:
+                        return "Unknown"
+                    return normalized.title()
+
+                df_clean[col] = df_clean[col].map(normalize_optional)
 
         # Generate IDs if missing
         if 'transaction_id' not in df_clean.columns:

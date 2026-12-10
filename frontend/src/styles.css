@@ -39,6 +39,10 @@ button { cursor: pointer; }
 .auth-switch { margin: 20px 0 0; color: #788179; text-align: center; font-size: 12px; }
 .auth-switch button { padding: 0; border: 0; background: transparent; color: var(--teal); font-weight: 700; }
 .form-error { padding: 10px 12px; border: 1px solid #f0c4b4; border-radius: 7px; background: #fae8df; color: #a84227; font-size: 12px; }
+.import-row-errors { margin-top: 12px; padding: 12px; border: 1px solid #f0d7b4; border-radius: 8px; background: #fff8ed; color: #79552f; font-size: 11px; }
+.import-row-errors ul { margin: 6px 0; padding-left: 20px; }
+.import-row-errors li { margin: 3px 0; }
+.import-row-errors p { margin: 6px 0 0; }
 .success-message { padding: 10px 12px; border: 1px solid #c5ded3; border-radius: 7px; background: #e0eee7; color: #285e58; font-size: 12px; }
 .empty-state { padding: 22px 10px; color: #8a928b; text-align: center; font-size: 12px; }
 .notification-wrap { position: relative; }

@@ -187,7 +187,7 @@ date,description,amount,type
 2026-10-03,Weekly groceries,2450.75,Expense
 ```
 
-Optional headers: `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`. Uploads are limited to 10 MB and 100,000 parsed rows. CSV imports normalize dates and currency symbols and remove invalid dates or amounts. Excel imports attempt to identify common statement headers; PDF imports extract selectable text using a limited set of common transaction-line patterns. Scanned PDFs requiring OCR are not supported. Review every preview before confirming.
+Optional headers: `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`. Uploads are limited to 10 MB and 100,000 parsed rows. Statement imports normalize dates and monetary amounts using Decimal arithmetic, reject rows with invalid dates, amounts, descriptions, or transaction types, and show bounded row-level reasons in the preview. Excel imports support `.xlsx` and `.xls` and attempt to identify common statement headers; PDF imports extract selectable text using a limited set of common transaction-line patterns. Scanned PDFs requiring OCR are not supported. Review every preview before confirming.
 
 **Imports append new verified transactions and skip duplicates based on transaction fingerprints, preserving your existing data.** A preview endpoint is provided before committing imports. A sample file is available at [frontend/public/data/sample_transactions.csv](frontend/public/data/sample_transactions.csv) and is served as `/data/sample_transactions.csv` after deployment.
 
