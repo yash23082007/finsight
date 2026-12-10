@@ -88,9 +88,13 @@ class InsightEngine:
                     })
 
         if not insights:
+            if expenses.empty:
+                description = "No expenses are recorded yet, so spending patterns cannot be assessed."
+            else:
+                description = "No prominent patterns were found in the recorded transactions for this period."
             insights.append({
                 "title": "Financial Overview",
-                "description": "Your spending is balanced with no unusual anomalies detected.",
+                "description": description,
                 "type": "info"
             })
 

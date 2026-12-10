@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Download, FileText, CheckCircle, ShieldCheck, CreditCard } from 'lucide-react';
+import { Download } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 
-export default function ReportsView({ user }) {
+export default function ReportsView() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     api.get('/dashboard')
       .then((res) => setSummary(res.data))
-      .catch((err) => console.error(err))
+      .catch((err) => setError(formatApiError(err, 'Could not load your financial summary.')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -29,18 +30,13 @@ export default function ReportsView({ user }) {
     }
   };
 
-  const handleBuyReport = (reportType, price) => {
-    alert(`Order for ${reportType} (₹${price}) generated. In sandbox mode, verified report PDF downloads directly.`);
-    handleExportCsv();
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Financial Reports & Statements</h2>
+          <h2 className="text-xl font-bold text-slate-900">Financial Summary & Export</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Download comprehensive ledgers, tax-season summaries, or purchase deep-dive PDF audits.
+            Review totals calculated from your recorded transactions and download your ledger.
           </p>
         </div>
         <button onClick={handleExportCsv} className="primary-button text-xs">
@@ -48,17 +44,20 @@ export default function ReportsView({ user }) {
         </button>
       </div>
 
+      {error && <p className="form-error" role="alert">{error}</p>}
+
       {/* Monthly Summary Statement Preview */}
       <div className="panel">
         <div className="panel-heading">
           <div>
-            <h2>Standard Statement Summary</h2>
-            <p>Certified data extracted from your ledger</p>
+            <h2>Recorded Activity Summary</h2>
+            <p>Totals reflect transactions currently in FinSight; they are not bank-verified balances.</p>
           </div>
-          <span className="badge category text-xs">Free Tier Included</span>
         </div>
 
-        {summary && (
+        {loading ? (
+          <p className="text-xs text-slate-500" role="status">Loading your recorded totals...</p>
+        ) : summary && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs mt-3">
             <div className="p-3 bg-slate-50 rounded-lg">
               <span className="text-slate-500 block">Total Income</span>
@@ -80,55 +79,9 @@ export default function ReportsView({ user }) {
         )}
       </div>
 
-      {/* Premium Purchasable One-Time Reports */}
-      <div>
-        <h3 className="text-sm font-bold text-slate-900 mb-3">One-Time Premium Analytical Reports</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="panel border-slate-200 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="badge category text-[10px]">Monthly Audit</span>
-                <span className="text-base font-extrabold text-slate-900">₹29</span>
-              </div>
-              <h4 className="font-bold text-slate-900 text-sm">Monthly Deep-Dive Intelligence Report</h4>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Includes category breakdowns, merchant leak analysis, spending anomaly flags, and tax-ready summaries.
-              </p>
-            </div>
-            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">PDF & Excel format</span>
-              <button
-                onClick={() => handleBuyReport('Monthly Deep-Dive Report', 29)}
-                className="secondary-button text-xs"
-              >
-                <CreditCard size={13} /> Purchase Report (₹29)
-              </button>
-            </div>
-          </div>
-
-          <div className="panel border-indigo-200 bg-indigo-50/20 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="badge category text-[10px] text-indigo-700 bg-indigo-100">Annual Audit</span>
-                <span className="text-base font-extrabold text-slate-900">₹49</span>
-              </div>
-              <h4 className="font-bold text-slate-900 text-sm">Annual Financial Year (FY) Comprehensive Audit</h4>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Complete 12-month financial year performance, cash-flow velocity, seasonality shifts, and long-term goal projections.
-              </p>
-            </div>
-            <div className="mt-6 pt-4 border-t border-indigo-100 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">PDF & Excel format</span>
-              <button
-                onClick={() => handleBuyReport('Annual FY Comprehensive Audit', 49)}
-                className="primary-button text-xs"
-              >
-                <CreditCard size={13} /> Purchase Report (₹49)
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <p className="text-xs text-slate-500">
+        PDF reports and paid report checkout are not available yet. No report purchase will be simulated or charged.
+      </p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, AlertTriangle, TrendingUp, Sparkles, AlertCircle, ArrowUpRight } from 'lucide-react';
-import api from '../api';
+import { AlertTriangle, Sparkles } from 'lucide-react';
+import api, { formatApiError } from '../api';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 
@@ -9,18 +9,20 @@ export default function InsightsView() {
   const [anomalies, setAnomalies] = useState([]);
   const [insights, setInsights] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     Promise.all([
-      api.get('/analytics/health-score').then((res) => res.data).catch(() => null),
-      api.get('/analytics/anomalies').then((res) => res.data).catch(() => []),
-      api.get('/insights').then((res) => res.data).catch(() => []),
+      api.get('/analytics/health-score'),
+      api.get('/analytics/anomalies'),
+      api.get('/insights'),
     ])
-      .then(([healthData, anomalyData, insightData]) => {
-        setHealthScore(healthData);
-        setAnomalies(anomalyData || []);
-        setInsights(insightData || []);
+      .then(([healthResponse, anomalyResponse, insightResponse]) => {
+        setHealthScore(healthResponse.data);
+        setAnomalies(anomalyResponse.data);
+        setInsights(insightResponse.data);
       })
+      .catch((requestError) => setError(formatApiError(requestError, 'Could not load financial insights.')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -28,53 +30,61 @@ export default function InsightsView() {
     return <div className="loading-state">Analyzing financial patterns and anomaly baselines...</div>;
   }
 
-  const score = healthScore?.score || 78;
+  const scoreAvailable = healthScore?.available === true;
+  const score = healthScore?.score ?? 0;
   const rating = score >= 80 ? 'Excellent' : score >= 60 ? 'Healthy' : 'Needs Optimization';
 
   return (
     <div className="space-y-6">
+      {error && <p className="form-error" role="alert">{error}</p>}
       {/* Explainable Financial Health Score Card */}
       <div className="panel bg-gradient-to-r from-slate-900 to-slate-800 text-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div>
             <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-              Explainable AI Metric
+              Educational indicator
             </span>
             <h2 className="text-2xl font-extrabold mt-1 text-white">Financial Health Score</h2>
             <p className="text-xs text-slate-300 mt-1 max-w-md">
-              A transparent, rule-grounded composite indicator evaluating your savings consistency, budget adherence,
-              and cash flow stability. (Not a credit score).
+              A rule-based indicator from recorded income and expense activity. It is not a credit score or financial advice.
             </p>
           </div>
 
           <div className="text-center bg-white/10 px-8 py-4 rounded-xl border border-white/15">
-            <div className="text-4xl font-black text-emerald-400">{score}</div>
-            <div className="text-xs font-semibold text-slate-200 mt-1 uppercase tracking-wide">{rating}</div>
+            <div className="text-4xl font-black text-emerald-400">{scoreAvailable ? score : '—'}</div>
+            <div className="text-xs font-semibold text-slate-200 mt-1 uppercase tracking-wide">
+              {scoreAvailable ? rating : 'Not enough data'}
+            </div>
           </div>
         </div>
+        {!scoreAvailable && (
+          <p className="mt-4 text-xs text-slate-300" role="status">
+            {healthScore?.message || 'The score is unavailable until sufficient income history is recorded.'}
+          </p>
+        )}
 
         {/* Component breakdown */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-white/10 text-xs">
           <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-400 block mb-1">Savings Consistency</span>
+            <span className="text-slate-400 block mb-1">Savings Rate</span>
             <strong className="text-sm text-white">
-              {healthScore?.components?.savings_consistency ?? '85'}%
+              {scoreAvailable ? `${healthScore.components['Savings Rate']}%` : '—'}
             </strong>
-            <p className="text-[11px] text-slate-400 mt-1">Based on steady monthly surplus generation</p>
+            <p className="text-[11px] text-slate-400 mt-1">Savings-rate contribution</p>
           </div>
           <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-400 block mb-1">Budget Adherence</span>
+            <span className="text-slate-400 block mb-1">Expense-to-Income</span>
             <strong className="text-sm text-white">
-              {healthScore?.components?.budget_adherence ?? '90'}%
+              {scoreAvailable ? `${healthScore.components['Expense Control']}%` : '—'}
             </strong>
-            <p className="text-[11px] text-slate-400 mt-1">Disciplined adherence to category thresholds</p>
+            <p className="text-[11px] text-slate-400 mt-1">Expense-to-income contribution; budget adherence is not currently scored</p>
           </div>
           <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-400 block mb-1">Expense-to-Income Ratio</span>
+            <span className="text-slate-400 block mb-1">Expense Consistency</span>
             <strong className="text-sm text-white">
-              {healthScore?.components?.expense_ratio ?? '58'}%
+              {scoreAvailable ? `${healthScore.components.Consistency}%` : '—'}
             </strong>
-            <p className="text-[11px] text-slate-400 mt-1">Conservative burn rate with ample safety margin</p>
+            <p className="text-[11px] text-slate-400 mt-1">Consistency of recorded monthly expenses</p>
           </div>
         </div>
       </div>
@@ -88,7 +98,7 @@ export default function InsightsView() {
               Statistical Spending Anomalies
             </h2>
             <p>
-              Transactions that significantly deviate from your personal historical category distribution (IQR & Z-score)
+              A category-level quartile heuristic highlights larger-than-usual recorded expenses; flags need review.
             </p>
           </div>
           <span className="badge warning">{anomalies.length} Flagged</span>
@@ -121,7 +131,7 @@ export default function InsightsView() {
 
           {anomalies.length === 0 && (
             <div className="py-8 text-center text-xs text-slate-400">
-              No spending anomalies detected. All expenses match your typical historical patterns.
+              No transactions were flagged by the current category-level heuristic. This does not mean every expense is typical.
             </div>
           )}
         </div>

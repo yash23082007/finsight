@@ -1,43 +1,47 @@
 # FinSight
 
-FinSight is a personal finance web app for recording income and expenses, importing transaction CSV files, and viewing summaries, charts, budgets, and rule-based financial insights.
+FinSight is an India-first personal finance web app for recording transactions and reviewing financial activity in INR. It combines transaction management, document imports, budgets, goals, evidence-based summaries, and a deterministic financial copilot.
 
 ## Features
 
 - Email and password sign-up, sign-in, and sign-out using an HTTP-only session cookie.
-- Per-user income and expense transactions with search and category/type filters.
-- Dashboard totals, monthly trends, category spending, recent activity, and a financial health score.
-- Monthly budgets, insights, and CSV import/export.
-- CSV validation and cleanup for dates, currency symbols, missing fields, invalid rows, and duplicate or missing transaction IDs. Imports append safely; re-imported rows with the same source IDs or normalized content are skipped.
+- Per-user transaction management, dashboard summaries, monthly budgets, savings goals, scenario simulation, in-app budget alerts, and CSV export.
+- India-oriented merchant and UPI narrative normalization.
+- A rule-based financial health indicator, category insights, heuristic anomaly flags, and a historical trend estimate. Forecasts need at least three recorded months; they are not evaluated ML predictions.
+- A deterministic financial copilot that calculates responses from the signed-in user's data. It does not use an LLM or provide financial advice.
+- CSV, Excel, and text-based PDF statement import with preview and confirmation. OCR and scanned-PDF extraction are not supported.
+- Import appends safely and skips matching source IDs or normalized transaction fingerprints. SQL-backed imports record batches and support rollback; MongoDB-backed batch history and rollback are not implemented.
+- Paid plan prices are previews. Razorpay checkout, paid report generation, and family accounts are not available; the UI does not simulate purchases.
 - SQLite for local development and MongoDB Atlas for the included Render production setup.
 
 ## Technology
 
-- Frontend: React 18, Vite, React Router, Axios, Recharts, and Lucide icons.
+- Frontend: React 18, JavaScript/JSX, Vite, React Router, Axios, Recharts, and Lucide icons.
 - API: Python, FastAPI, Pydantic, and Uvicorn.
 - Data processing: Pandas.
 - Persistence: SQLAlchemy with SQLite locally; PyMongo for MongoDB Atlas.
-- Hosting: Render Blueprint (`render.yaml`). Vercel configuration is also included (`vercel.json`, `api/index.py`).
+- Hosting: Render Blueprint (`render.yaml`). Vercel configuration is also included (`vercel.json`, `api/index.py`). GitHub Actions runs the CI workflow; Docker and production observability are not configured.
 
 ## Repository layout
 
 ```text
 .
 ├── api/index.py                 # Serverless entry point
-├── backend/main.py              # FastAPI routes, authentication, CSV, static frontend hosting
+├── backend/main.py              # FastAPI app, router registration, health check, static frontend hosting
 ├── data/raw/                    # Source/demo data
 ├── frontend/
 │   ├── public/data/             # Downloadable sample CSV files
-│   └── src/                     # React app, API client, styles
+│   └── src/                     # App shell, feature views, API client, styles
 ├── scripts/generate_dataset.py  # Generate synthetic transaction data
 ├── src/
 │   ├── analytics/               # Insights and health score
 │   ├── data/                    # CSV validation and cleaning
 │   ├── database/                # SQLAlchemy, MongoDB store, models, repository
 │   └── utils/                   # Formatting, constants, and logging
-├── tests/                       # API and core test suite
+├── tests/                       # API, core, document parsing, and migration tests
 ├── requirements.txt             # Runtime Python dependencies
 ├── requirements-dev.txt         # Runtime plus test dependencies
+├── alembic/                     # SQL schema migrations
 ├── render.yaml                  # Render Web Service configuration
 └── vercel.json                  # Vercel frontend/API routing configuration
 ```
@@ -150,8 +154,20 @@ All application endpoints use the `/api` prefix. Transaction, budget, dashboard,
 | `GET`, `POST` | `/api/budgets` | List or create/update a monthly category budget. |
 | `PUT` | `/api/budgets/{budget_id}` | Update a budget. |
 | `GET` | `/api/insights` | Rule-based insights for the signed-in user's transactions. |
-| `POST` | `/api/import/csv` | Import a CSV as multipart field `file`. |
+| `GET` | `/api/analytics/anomalies` | Category-level heuristic flags based on recorded expenses. |
+| `POST` | `/api/import/preview` | Preview a CSV, Excel, or text-based PDF statement before import. |
+| `POST` | `/api/import` | Import a confirmed statement as multipart field `file`; use `confirm=true`. |
+| `GET` | `/api/import/batches` | List SQL-backed import batches for the signed-in user. |
+| `POST` | `/api/import/batches/{batch_id}/rollback` | Roll back an SQL-backed import batch. |
 | `GET` | `/api/export/csv` | Download the signed-in user's transactions. |
+| `GET` | `/api/analytics/forecast` | Return a historical trend estimate when at least three months of transactions are available. |
+| `POST` | `/api/ai/copilot` | Run a deterministic, user-scoped financial analysis. |
+| `GET`, `POST` | `/api/goals` | List or create savings goals. |
+| `PUT`, `DELETE` | `/api/goals/{goal_id}` | Update or delete a savings goal. |
+| `POST` | `/api/simulate/what-if` | Simulate savings from recorded monthly averages and supplied assumptions. |
+| `GET` | `/api/alerts` | Evaluate and list in-app budget threshold alerts. |
+| `GET` | `/api/monetization/plans` | Preview plan data; paid plans are marked not purchasable. |
+| `GET` | `/api/monetization/subscription` | Read the subscription state associated with the signed-in user. |
 
 The FastAPI interactive docs are available at `/docs` when the API is running.
 
@@ -159,9 +175,11 @@ The FastAPI interactive docs are available at `/docs` when the API is running.
 
 Plan prices are previews only. Paid checkout and subscription activation are disabled until Razorpay order creation, provider-side payment verification, and webhook handling are implemented and tested. Do not configure production payment credentials or treat displayed plans as purchasable.
 
-## CSV format
+## Statement import formats
 
-Required headers (case and surrounding whitespace are normalized):
+The following canonical columns apply to CSV files (Excel/PDF imports map supported bank headers or text lines to these fields).
+
+Required CSV headers (case and surrounding whitespace are normalized):
 
 ```csv
 date,description,amount,type
@@ -169,7 +187,7 @@ date,description,amount,type
 2026-10-03,Weekly groceries,2450.75,Expense
 ```
 
-Optional headers: `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`. The importer accepts files up to 4 MB and 100,000 rows. It normalizes dates and currency symbols, removes rows with invalid dates or amounts, and normalizes invalid transaction types to `Expense`.
+Optional headers: `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`. Uploads are limited to 10 MB and 100,000 parsed rows. CSV imports normalize dates and currency symbols and remove invalid dates or amounts. Excel imports attempt to identify common statement headers; PDF imports extract selectable text using a limited set of common transaction-line patterns. Scanned PDFs requiring OCR are not supported. Review every preview before confirming.
 
 **Imports append new verified transactions and skip duplicates based on transaction fingerprints, preserving your existing data.** A preview endpoint is provided before committing imports. A sample file is available at [frontend/public/data/sample_transactions.csv](frontend/public/data/sample_transactions.csv) and is served as `/data/sample_transactions.csv` after deployment.
 

@@ -23,15 +23,16 @@ export default function BudgetView() {
 
   const loadData = () => {
     setLoading(true);
+    setError('');
     Promise.all([
-      api.get(`/budgets?month_year=${selectedMonth}`).then((res) => res.data).catch(() => []),
-      api.get('/transactions').then((res) => res.data).catch(() => []),
+      api.get(`/budgets?month_year=${selectedMonth}`).then((res) => res.data),
+      api.get('/transactions').then((res) => res.data),
     ])
       .then(([budgetsData, txData]) => {
         setBudgets(budgetsData);
         setTransactions(txData);
       })
-      .catch((err) => setError(formatApiError(err, 'Failed to load budgets')))
+      .catch((err) => setError(formatApiError(err, 'Failed to load budgets and transactions.')))
       .finally(() => setLoading(false));
   };
 
@@ -172,6 +173,8 @@ export default function BudgetView() {
           </div>
 
           <div className="space-y-4 mt-2">
+            {loading && <p className="text-xs text-slate-500" role="status">Loading budgets and transactions...</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
             {budgetsWithSpent.map((b) => {
               const isOver = b.pct >= 100;
               const isNear = b.pct >= 80 && !isOver;
@@ -209,7 +212,7 @@ export default function BudgetView() {
               );
             })}
 
-            {budgetsWithSpent.length === 0 && !loading && (
+            {budgetsWithSpent.length === 0 && !loading && !error && (
               <div className="py-12 text-center text-xs text-slate-400">
                 No category budgets set for {selectedMonth}. Create one using the form on the left!
               </div>

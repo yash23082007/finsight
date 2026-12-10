@@ -2,6 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, useLocation, useNavigate } from 'react-router-dom';
 import api, { formatApiError } from './api';
+import AICopilotView from './components/AICopilotView';
+import BudgetView from './components/BudgetView';
+import ForecastView from './components/ForecastView';
+import GoalsView from './components/GoalsView';
+import InsightsView from './components/InsightsView';
+import NotificationsView from './components/NotificationsView';
+import ReportsView from './components/ReportsView';
+import SettingsView from './components/SettingsView';
+import SubscriptionView from './components/SubscriptionView';
+import TransactionsView from './components/TransactionsView';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -186,10 +196,14 @@ function App({ user, onLogout }) {
   const navItems = [
     { label: 'Overview', icon: LayoutDashboard },
     { label: 'Transactions', icon: CreditCard },
-    { label: 'Expense Analysis', icon: BarChart3 },
-    { label: 'Budget', icon: Target },
-    { label: 'Monthly Summary', icon: TrendingUp },
-    { label: 'Insights', icon: Sparkles },
+    { label: 'AI Financial Analyst', icon: Sparkles },
+    { label: 'Smart Insights', icon: BarChart3 },
+    { label: 'Budget Management', icon: Target },
+    { label: 'Financial Goals', icon: Target },
+    { label: 'Cash-Flow Forecast', icon: TrendingUp },
+    { label: 'Reports', icon: BarChart3 },
+    { label: 'Notifications', icon: Bell },
+    { label: 'Subscription', icon: CreditCard },
     { label: 'Import Data', icon: Plus },
   ];
 
@@ -204,7 +218,7 @@ function App({ user, onLogout }) {
         <div className="workspace-switcher"><span className="avatar">{userInitials}</span><span><strong>{userName}&apos;s workspace</strong><small>{user.email}</small></span><button className="logout-button" onClick={onLogout} title="Sign out">↪</button></div>
         <nav className="main-nav" aria-label="Main navigation">
           <p className="eyebrow">Workspace</p>
-          {navItems.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeView === label ? 'active' : ''}`} onClick={() => { navigate(pathForView(label)); setMenuOpen(false); }}><Icon size={18} /><span>{label}</span>{label === 'Insights' && <span className="nav-dot" />}</button>)}
+          {navItems.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeView === label ? 'active' : ''}`} onClick={() => { navigate(pathForView(label)); setMenuOpen(false); }}><Icon size={18} /><span>{label}</span>{label === 'Smart Insights' && <span className="nav-dot" />}</button>)}
           <p className="eyebrow nav-spacer">Manage</p>
           <button className={`nav-item ${activeView === 'Settings' ? 'active' : ''}`} onClick={() => navigate('/settings')}><Settings size={18} /><span>Settings</span></button>
         </nav>
@@ -248,11 +262,17 @@ function viewFromPath(pathname) {
 const VIEW_ROUTES = {
   Overview: '/',
   Transactions: '/transactions',
-  'Expense Analysis': '/expense-analysis',
-  Budget: '/budget',
-  'Monthly Summary': '/monthly-summary',
-  Insights: '/insights',
+  'AI Financial Analyst': '/ai',
+  'Smart Insights': '/insights',
+  'Budget Management': '/budget',
+  'Financial Goals': '/goals',
+  'Cash-Flow Forecast': '/forecast',
+  Reports: '/reports',
+  Notifications: '/notifications',
+  Subscription: '/subscription',
   'Import Data': '/import-data',
+  'Expense Analysis': '/expense-analysis',
+  'Monthly Summary': '/monthly-summary',
   Settings: '/settings',
 };
 
@@ -260,7 +280,25 @@ function pathForView(view) {
   return VIEW_ROUTES[view] || '/';
 }
 
-function FeaturePage({ view, transactions, allTransactions, user, onAdd, onDelete, onRefresh, onLogout }) {
+function FeaturePage(props) {
+  const { view, user, onRefresh, onLogout } = props;
+  const dedicatedViews = {
+    Transactions: <TransactionsView onRefresh={onRefresh} />,
+    'AI Financial Analyst': <AICopilotView />,
+    'Budget Management': <BudgetView />,
+    'Smart Insights': <InsightsView />,
+    'Financial Goals': <GoalsView />,
+    'Cash-Flow Forecast': <ForecastView />,
+    Reports: <ReportsView />,
+    Notifications: <NotificationsView />,
+    Subscription: <SubscriptionView />,
+    Settings: <SettingsView user={user} onLogout={onLogout} />,
+  };
+  if (dedicatedViews[view]) return dedicatedViews[view];
+  return <LegacyFeaturePage {...props} />;
+}
+
+function LegacyFeaturePage({ view, transactions, allTransactions, user, onAdd, onDelete, onRefresh, onLogout }) {
   const [insights, setInsights] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [error, setError] = useState('');

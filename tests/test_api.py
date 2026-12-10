@@ -192,6 +192,18 @@ def test_unverified_checkout_cannot_activate_a_paid_plan(client):
     assert verification.status_code == 503
     assert client.get("/api/monetization/subscription").json()["plan_code"] == "free"
 
+
+def test_plan_catalog_marks_unavailable_tiers_as_not_purchasable(client):
+    response = client.get("/api/monetization/plans")
+
+    assert response.status_code == 200
+    plans = {plan["code"]: plan for plan in response.json()}
+    assert plans["free"]["purchasable"] is True
+    assert plans["pro"]["purchasable"] is False
+    assert plans["family"]["purchasable"] is False
+    assert "OCR" not in " ".join(plans["pro"]["features"])
+
+
 def test_admin_metrics_are_not_available_to_regular_users(client):
     email = f"user_{uuid.uuid4().hex[:8]}@example.com"
     client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Regular User"})

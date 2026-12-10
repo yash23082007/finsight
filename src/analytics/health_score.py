@@ -6,6 +6,7 @@ class HealthScoreCalculator:
         """Calculate educational financial health score."""
         if df.empty:
             return {
+                "available": False,
                 "score": 0,
                 "components": {
                     "Savings Rate": 0,
@@ -24,6 +25,7 @@ class HealthScoreCalculator:
         df = df.dropna(subset=['date'])
         if df.empty:
             return {
+                "available": False,
                 "score": 0,
                 "components": {
                     "Savings Rate": 0,
@@ -49,6 +51,7 @@ class HealthScoreCalculator:
             if limited_data:
                 message += "; limited data"
             return {
+                "available": False,
                 "score": 0,
                 "components": {
                     "Savings Rate": 0,
@@ -78,6 +81,7 @@ class HealthScoreCalculator:
         total_score = sr_score + er_score + consistency_score
         
         return {
+            "available": True,
             "score": round(total_score),
             "components": {
                 "Savings Rate": round(sr_score / 40 * 100),

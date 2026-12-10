@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, CheckCircle2, AlertTriangle, Info, Check } from 'lucide-react';
-import api from '../api';
+import { AlertTriangle, Info, Check } from 'lucide-react';
+import api, { formatApiError } from '../api';
 
 export default function NotificationsView() {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const loadAlerts = () => {
     setLoading(true);
+    setError('');
     api.get('/alerts')
       .then((res) => setAlerts(res.data))
-      .catch(() => setAlerts([]))
+      .catch((err) => setError(formatApiError(err, 'Could not load notifications.')))
       .finally(() => setLoading(false));
   };
 
@@ -23,7 +25,7 @@ export default function NotificationsView() {
       await api.post(`/alerts/${id}/read`);
       setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, is_read: true } : a)));
     } catch (err) {
-      console.error(err);
+      setError(formatApiError(err, 'Could not mark this notification as read.'));
     }
   };
 
@@ -33,10 +35,12 @@ export default function NotificationsView() {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Notifications & Smart Alerts</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Real-time proactive financial notifications, budget thresholds, and spending anomalies.
+            In-app budget alerts are evaluated when this page loads. Email and scheduled alerts are not enabled.
           </p>
         </div>
       </div>
+
+      {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="panel p-0 overflow-hidden">
         <div className="divide-y divide-slate-100">
@@ -83,9 +87,12 @@ export default function NotificationsView() {
             );
           })}
 
-          {alerts.length === 0 && !loading && (
+          {loading && (
+            <div className="py-8 text-center text-xs text-slate-500" role="status">Loading notifications...</div>
+          )}
+          {alerts.length === 0 && !loading && !error && (
             <div className="py-12 text-center text-xs text-slate-400">
-              No alerts found. Your financial indicators are all green!
+              No alerts are available right now. This does not indicate that every financial indicator is on track.
             </div>
           )}
         </div>

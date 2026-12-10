@@ -8,6 +8,7 @@ from src.database.store import MongoStore
 from src.data.cleaner import DataCleaner
 from src.data.validator import DataValidator
 from src.analytics.health_score import HealthScoreCalculator
+from src.analytics.insights import InsightEngine
 
 def test_data_validator():
     df_valid = pd.DataFrame({
@@ -87,6 +88,31 @@ def test_health_score():
     
     res = HealthScoreCalculator.calculate_score(df)
     assert res['score'] > 80 # Should be a very high score
+    assert res['available'] is True
+
+
+def test_health_score_marks_insufficient_data_unavailable():
+    empty_result = HealthScoreCalculator.calculate_score(pd.DataFrame())
+    no_income_result = HealthScoreCalculator.calculate_score(pd.DataFrame({
+        'date': pd.to_datetime(['2026-11-01']),
+        'amount': [500],
+        'type': ['Expense'],
+    }))
+
+    assert empty_result['available'] is False
+    assert no_income_result['available'] is False
+
+
+def test_insights_do_not_call_income_only_history_balanced():
+    insights = InsightEngine.generate_insights(pd.DataFrame({
+        'date': pd.to_datetime(['2026-11-01']),
+        'amount': [50000],
+        'type': ['Income'],
+        'category': ['Salary'],
+    }))
+
+    assert len(insights) == 1
+    assert 'No expenses are recorded' in insights[0]['description']
 
 
 def test_database_initialization_preserves_unowned_legacy_rows(monkeypatch, tmp_path):

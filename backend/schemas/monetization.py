@@ -13,6 +13,7 @@ class PlanInfo(BaseModel):
     price_inr_annual: int
     features: list[str]
     limits: dict[str, int | str]
+    purchasable: bool
 
 
 class RazorpayOrderCreate(BaseModel):
