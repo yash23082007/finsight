@@ -7,6 +7,7 @@ const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: '
 export default function InsightsView() {
   const [healthScore, setHealthScore] = useState(null);
   const [anomalies, setAnomalies] = useState([]);
+  const [recurringPayments, setRecurringPayments] = useState(null);
   const [insights, setInsights] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -15,11 +16,13 @@ export default function InsightsView() {
     Promise.all([
       api.get('/analytics/health-score'),
       api.get('/analytics/anomalies'),
+      api.get('/analytics/recurring'),
       api.get('/insights'),
     ])
-      .then(([healthResponse, anomalyResponse, insightResponse]) => {
+      .then(([healthResponse, anomalyResponse, recurringResponse, insightResponse]) => {
         setHealthScore(healthResponse.data);
         setAnomalies(anomalyResponse.data);
+        setRecurringPayments(recurringResponse.data);
         setInsights(insightResponse.data);
       })
       .catch((requestError) => setError(formatApiError(requestError, 'Could not load financial insights.')))
@@ -133,6 +136,47 @@ export default function InsightsView() {
             <div className="py-8 text-center text-xs text-slate-400">
               No transactions were flagged by the current category-level heuristic. This does not mean every expense is typical.
             </div>
+          )}
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Possible recurring payments</h2>
+            <p>{recurringPayments?.message}</p>
+          </div>
+          <span className="badge category">{recurringPayments?.items.length || 0} Candidates</span>
+        </div>
+        <div className="mt-3 divide-y divide-slate-100">
+          {recurringPayments?.items.map((payment) => (
+            <div
+              key={`${payment.merchant}-${payment.frequency}`}
+              className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+            >
+              <div>
+                <strong className="block text-slate-900">{payment.merchant}</strong>
+                <span className="mt-1 block text-slate-500">
+                  {payment.frequency} · {payment.observed_transactions} recorded payments
+                  {payment.category ? ` · ${payment.category}` : ''}
+                  {payment.payment_method ? ` · ${payment.payment_method}` : ''}
+                </span>
+                <span className="mt-1 block text-slate-400">
+                  Last: {payment.last_payment_date} · Next estimated: {payment.next_expected_date}
+                </span>
+              </div>
+              <div className="text-right">
+                <strong className="block text-sm text-slate-900">
+                  {currency.format(Number(payment.average_amount))}
+                </strong>
+                <span className="text-[11px] text-slate-400">Typical payment</span>
+              </div>
+            </div>
+          ))}
+          {recurringPayments?.items.length === 0 && (
+            <p className="py-6 text-center text-xs text-slate-400">
+              No stable recurring expenses were detected. Candidates require at least three regularly spaced payments with similar amounts.
+            </p>
           )}
         </div>
       </div>

@@ -13,6 +13,7 @@ FinSight is an India-first personal finance application for recording transactio
 - Dashboard totals, monthly summaries, category insights, and a rule-based financial health indicator.
 - Monthly category budgets, savings goals, scenario simulation, and in-app budget alerts.
 - India-oriented merchant and UPI description normalization.
+- Conservative recurring-payment candidates based on repeated expenses with stable amounts and regular intervals.
 - Statement import for CSV, Excel (`.xlsx` and `.xls`), and selectable-text PDF, with preview, confirmation, duplicate checks, and SQL-backed import history and rollback.
 - A deterministic financial copilot that calculates responses from the signed-in user's recorded transactions.
 - SQLite for local development; SQL databases and an optional MongoDB persistence path are supported.
@@ -22,6 +23,7 @@ FinSight is an India-first personal finance application for recording transactio
 - Scanned PDFs, receipt images, and OCR are not supported.
 - PDF extraction handles selectable text and a limited set of transaction-line formats; check the preview before importing.
 - The copilot does not use an LLM. Health scores and anomaly flags are heuristics, and cash-flow output is a historical trend estimate—not a trained or evaluated ML forecast.
+- Recurring-payment results are heuristic candidates, not verified subscriptions or bills.
 - Forecasting requires at least three recorded months. Results depend on the transactions provided and should not be treated as guaranteed predictions.
 - Multi-currency accounting is not implemented; the product is INR-oriented.
 - Paid plans are informational previews. Razorpay checkout, paid reports, family accounts, and subscription activation are not implemented.
@@ -177,6 +179,7 @@ Application API routes use the `/api` prefix. User-data endpoints require a sign
 | `GET` | `/api/insights` | Rule-based financial insights |
 | `GET` | `/api/analytics/health-score` | Rule-based financial health indicator |
 | `GET` | `/api/analytics/anomalies` | Heuristic category-level spending flags |
+| `GET` | `/api/analytics/recurring` | Candidate recurring payments from regular, stable expenses |
 | `GET` | `/api/analytics/forecast` | Historical trend estimate when enough data is available |
 | `POST` | `/api/ai/copilot` | Deterministic analysis of the signed-in user's data |
 | `POST` | `/api/simulate/what-if` | Scenario calculation from recorded averages and assumptions |

@@ -9,6 +9,7 @@ from src.data.cleaner import DataCleaner
 from src.data.validator import DataValidator
 from src.analytics.health_score import HealthScoreCalculator
 from src.analytics.insights import InsightEngine
+from src.analytics.recurring import RecurringPaymentDetector
 
 def test_data_validator():
     df_valid = pd.DataFrame({
@@ -133,6 +134,47 @@ def test_insights_do_not_call_income_only_history_balanced():
 
     assert len(insights) == 1
     assert 'No expenses are recorded' in insights[0]['description']
+
+
+def test_recurring_detector_finds_stable_monthly_expenses_only():
+    frame = pd.DataFrame({
+        "date": pd.to_datetime(["2026-01-01", "2026-01-31", "2026-03-02"]),
+        "description": ["Streaming plan"] * 3,
+        "merchant": ["StreamCo"] * 3,
+        "amount": [Decimal("499.00"), Decimal("499.00"), Decimal("499.00")],
+        "type": ["Expense"] * 3,
+        "category": ["Entertainment"] * 3,
+    })
+
+    candidates = RecurringPaymentDetector.detect(frame)
+
+    assert len(candidates) == 1
+    assert candidates[0]["frequency"] == "Monthly"
+    assert candidates[0]["average_amount"] == "499.00"
+    assert candidates[0]["observed_transactions"] == 3
+    assert candidates[0]["next_expected_date"] == "2026-04-01"
+
+
+def test_recurring_detector_rejects_irregular_payment_intervals():
+    frame = pd.DataFrame({
+        "date": pd.to_datetime(["2026-01-01", "2026-01-31", "2026-04-01"]),
+        "merchant": ["Variable Shop"] * 3,
+        "amount": [Decimal("100.00")] * 3,
+        "type": ["Expense"] * 3,
+    })
+
+    assert RecurringPaymentDetector.detect(frame) == []
+
+
+def test_recurring_detector_rejects_unstable_amounts():
+    frame = pd.DataFrame({
+        "date": pd.to_datetime(["2026-01-01", "2026-01-31", "2026-03-02"]),
+        "merchant": ["Variable Shop"] * 3,
+        "amount": [Decimal("100.00"), Decimal("500.00"), Decimal("100.00")],
+        "type": ["Expense"] * 3,
+    })
+
+    assert RecurringPaymentDetector.detect(frame) == []
 
 
 def test_database_initialization_preserves_unowned_legacy_rows(monkeypatch, tmp_path):

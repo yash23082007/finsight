@@ -149,6 +149,51 @@ def test_transactions_and_analytics(client):
     assert del_res.status_code == 204
     assert len(client.get("/api/transactions").json()) == 1
 
+
+def test_recurring_payments_endpoint_is_scoped_to_the_signed_in_user(client):
+    email = f"recurring_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Recurring User"})
+    payment_dates = ["2026-01-01", "2026-01-31", "2026-03-02"]
+    for payment_date in payment_dates:
+        response = client.post("/api/transactions", json={
+            "date": payment_date,
+            "description": "Streaming subscription",
+            "amount": "499.00",
+            "type": "Expense",
+            "category": "Entertainment",
+            "payment_method": "Card",
+            "merchant": "Netflix",
+        })
+        assert response.status_code == 201
+
+    other_user = TestClient(app)
+    other_email = f"other_{uuid.uuid4().hex[:8]}@example.com"
+    other_user.post(
+        "/api/auth/signup",
+        json={"email": other_email, "password": "StrongPassword123!", "name": "Other User"},
+    )
+    for payment_date in payment_dates:
+        response = other_user.post("/api/transactions", json={
+            "date": payment_date,
+            "description": "Music subscription",
+            "amount": "199.00",
+            "type": "Expense",
+            "category": "Entertainment",
+            "payment_method": "Card",
+            "merchant": "Spotify",
+        })
+        assert response.status_code == 201
+
+    response = client.get("/api/analytics/recurring")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["available"] is True
+    assert data["items"][0]["merchant"] == "Netflix"
+    assert data["items"][0]["average_amount"] == "499.00"
+    assert all(item["merchant"] != "Spotify" for item in data["items"])
+
+
 def test_budgets(client):
     email = f"user_{uuid.uuid4().hex[:8]}@example.com"
     client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Budget User"})

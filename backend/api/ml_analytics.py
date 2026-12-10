@@ -8,9 +8,26 @@ from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db
 from backend.services.data_service import dataframe_for
+from src.analytics.recurring import RecurringPaymentDetector
 from src.database.models import User
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+
+
+@router.get("/recurring")
+def detect_recurring_payments(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    candidates = RecurringPaymentDetector.detect(dataframe_for(db, user))
+    return {
+        "available": bool(candidates),
+        "items": candidates,
+        "message": (
+            "Candidates are based on at least three expenses with regular intervals and stable amounts. "
+            "They are estimates, not confirmed subscriptions or bills."
+        ),
+    }
 
 
 @router.get("/anomalies")
