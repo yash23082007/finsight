@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Optional
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from backend.core.deps import current_user, get_db, store
+from backend.schemas.planning import (
+    AlertResponse,
+    GoalCreate,
+    GoalResponse,
+    GoalUpdate,
+    WhatIfSimulationRequest,
+    WhatIfSimulationResponse,
+)
+from backend.services.data_service import dataframe_for
+from backend.services.summary_service import calculate_dashboard_summary
+from src.database.models import Alert, Budget, SavingsGoal, Transaction, User
+
+router = APIRouter(prefix="/api", tags=["planning"])
+
+
+# --- SAVINGS GOALS ---
+@router.get("/goals", response_model=list[GoalResponse])
+def get_goals(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[SavingsGoal]:
+    if store.mongo:
+        return []
+    return db.query(SavingsGoal).filter(SavingsGoal.user_id == user.id).order_by(SavingsGoal.created_at.desc()).all()
+
+
+@router.post("/goals", response_model=GoalResponse, status_code=201)
+def create_goal(
+    payload: GoalCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> SavingsGoal:
+    if store.mongo:
+        raise HTTPException(status_code=501, detail="Goals require relational storage")
+    goal = SavingsGoal(
+        user_id=user.id,
+        title=payload.title,
+        target_amount=payload.target_amount,
+        current_amount=payload.current_amount,
+        target_date=payload.target_date,
+        category=payload.category,
+        status="active",
+    )
+    db.add(goal)
+    db.commit()
+    db.refresh(goal)
+    return goal
+
+
+@router.put("/goals/{goal_id}", response_model=GoalResponse)
+def update_goal(
+    goal_id: int,
+    payload: GoalUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> SavingsGoal:
+    if store.mongo:
+        raise HTTPException(status_code=501, detail="Goals require relational storage")
+    goal = db.query(SavingsGoal).filter(SavingsGoal.id == goal_id, SavingsGoal.user_id == user.id).first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Savings goal not found")
+    for field, val in payload.model_dump(exclude_unset=True).items():
+        setattr(goal, field, val)
+    db.commit()
+    db.refresh(goal)
+    return goal
+
+
+@router.delete("/goals/{goal_id}", status_code=204)
+def delete_goal(
+    goal_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    if store.mongo:
+        return
+    goal = db.query(SavingsGoal).filter(SavingsGoal.id == goal_id, SavingsGoal.user_id == user.id).first()
+    if not goal:
+        raise HTTPException(status_code=404, detail="Savings goal not found")
+    db.delete(goal)
+    db.commit()
+
+
+# --- WHAT-IF SIMULATOR ---
+@router.post("/simulate/what-if", response_model=WhatIfSimulationResponse)
+def simulate_what_if(
+    payload: WhatIfSimulationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> WhatIfSimulationResponse:
+    summary = calculate_dashboard_summary(db, user)
+    monthly_history = summary["monthly"]
+    if payload.monthly_income is None and not monthly_history:
+        raise HTTPException(
+            status_code=422,
+            detail="Record transactions or provide a monthly income before running a simulation.",
+        )
+
+    if payload.monthly_income is None:
+        month_count = Decimal(len(monthly_history))
+        base_income = sum(
+            (Decimal(str(month["income"])) for month in monthly_history),
+            Decimal("0.00"),
+        ) / month_count
+        base_expenses = sum(
+            (Decimal(str(month["expenses"])) for month in monthly_history),
+            Decimal("0.00"),
+        ) / month_count
+    else:
+        base_income = payload.monthly_income
+        base_expenses = (
+            sum(
+                (Decimal(str(month["expenses"])) for month in monthly_history),
+                Decimal("0.00"),
+            ) / Decimal(len(monthly_history))
+            if monthly_history
+            else Decimal("0.00")
+        )
+
+    if base_income <= 0:
+        raise HTTPException(
+            status_code=422,
+            detail="A positive monthly income is required to run a savings simulation.",
+        )
+
+    reduced_expenses = max(
+        Decimal("0.00"),
+        base_expenses - payload.monthly_expense_reduction,
+    )
+    projected_monthly_savings = (
+        base_income
+        - reduced_expenses
+        + payload.monthly_savings_addition
+    )
+
+    timeline = []
+    cumulative_balance = Decimal("0.00")
+    purchase_deducted = False
+
+    for month_idx in range(1, payload.horizon_months + 1):
+        cumulative_balance += projected_monthly_savings
+        if not purchase_deducted and month_idx == 1 and payload.planned_purchase_amount > 0:
+            cumulative_balance -= payload.planned_purchase_amount
+            purchase_deducted = True
+        timeline.append({
+            "month": f"Month {month_idx}",
+            "projected_balance": float(cumulative_balance.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "monthly_savings": float(projected_monthly_savings.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+        })
+
+    months_to_target = None
+    if payload.target_goal_amount and payload.target_goal_amount > 0 and projected_monthly_savings > 0:
+        months_to_target = float(
+            (payload.target_goal_amount / projected_monthly_savings).quantize(
+                Decimal("0.1"),
+                rounding=ROUND_HALF_UP,
+            )
+        )
+
+    if projected_monthly_savings <= 0:
+        verdict = "This scenario does not produce positive monthly savings, so purchase affordability cannot be estimated."
+    elif payload.planned_purchase_amount > 0:
+        projected_savings = projected_monthly_savings * payload.horizon_months
+        if payload.planned_purchase_amount > projected_savings:
+            verdict = "The purchase exceeds projected savings over this scenario's selected horizon."
+        elif payload.planned_purchase_amount > projected_monthly_savings * 3:
+            verdict = "The purchase exceeds three months of projected scenario savings; check your cash reserves and other obligations."
+        else:
+            verdict = "The purchase fits within this scenario's projected savings; this excludes current balances and unrecorded obligations."
+    else:
+        verdict = "This projection uses average recorded monthly activity and the assumptions selected above."
+
+    return WhatIfSimulationResponse(
+        projected_monthly_savings=float(projected_monthly_savings.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+        projected_net_savings_over_horizon=float(cumulative_balance.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+        months_to_reach_target=months_to_target,
+        purchase_affordability_verdict=verdict,
+        projected_balance_timeline=timeline,
+    )
+
+
+# --- SMART ALERTS ---
+@router.get("/alerts", response_model=list[AlertResponse])
+def get_alerts(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[Alert]:
+    if store.mongo:
+        return []
+    # Ensure standard alerts are evaluated
+    evaluate_and_seed_alerts(db, user)
+    return db.query(Alert).filter(Alert.user_id == user.id).order_by(Alert.created_at.desc()).limit(15).all()
+
+
+@router.post("/alerts/{alert_id}/read", status_code=204)
+def mark_alert_read(
+    alert_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    if store.mongo:
+        return
+    alert = db.query(Alert).filter(Alert.id == alert_id, Alert.user_id == user.id).first()
+    if alert:
+        alert.is_read = True
+        db.commit()
+
+
+def evaluate_and_seed_alerts(db: Session, user: User) -> None:
+    """Evaluates user budgets and recent expenses to generate proactive smart alerts."""
+    user_id = user["id"] if isinstance(user, dict) else user.id
+    current_month = datetime.utcnow().strftime("%Y-%m")
+
+    # 1. Budget threshold check
+    budgets = db.query(Budget).filter(Budget.user_id == user_id, Budget.month_year == current_month).all()
+    for b in budgets:
+        spent = (
+            db.query(Transaction.amount)
+            .filter(
+                Transaction.user_id == user_id,
+                Transaction.category.ilike(b.category),
+                Transaction.type == "Expense",
+            )
+            .all()
+        )
+        total_spent = sum(row[0] for row in spent) if spent else Decimal("0.00")
+        if b.amount > 0:
+            utilization = float(total_spent / b.amount)
+            if utilization >= 0.85:
+                title = f"Budget Alert: {b.category}"
+                existing = db.query(Alert).filter(Alert.user_id == user_id, Alert.title == title).first()
+                if not existing:
+                    severity = "critical" if utilization >= 1.0 else "warning"
+                    msg = (
+                        f"You have spent ₹{total_spent:,.2f} ({int(utilization*100)}%) of your ₹{b.amount:,.2f} "
+                        f"{b.category} budget for {current_month}."
+                    )
+                    db.add(Alert(user_id=user_id, alert_type="budget_threshold", severity=severity, title=title, message=msg))
+                    db.commit()

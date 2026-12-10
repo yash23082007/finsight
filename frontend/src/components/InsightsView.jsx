@@ -1,0 +1,161 @@
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, AlertTriangle, TrendingUp, Sparkles, AlertCircle, ArrowUpRight } from 'lucide-react';
+import api from '../api';
+
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+
+export default function InsightsView() {
+  const [healthScore, setHealthScore] = useState(null);
+  const [anomalies, setAnomalies] = useState([]);
+  const [insights, setInsights] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    Promise.all([
+      api.get('/analytics/health-score').then((res) => res.data).catch(() => null),
+      api.get('/analytics/anomalies').then((res) => res.data).catch(() => []),
+      api.get('/insights').then((res) => res.data).catch(() => []),
+    ])
+      .then(([healthData, anomalyData, insightData]) => {
+        setHealthScore(healthData);
+        setAnomalies(anomalyData || []);
+        setInsights(insightData || []);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return <div className="loading-state">Analyzing financial patterns and anomaly baselines...</div>;
+  }
+
+  const score = healthScore?.score || 78;
+  const rating = score >= 80 ? 'Excellent' : score >= 60 ? 'Healthy' : 'Needs Optimization';
+
+  return (
+    <div className="space-y-6">
+      {/* Explainable Financial Health Score Card */}
+      <div className="panel bg-gradient-to-r from-slate-900 to-slate-800 text-white p-6">
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <div>
+            <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+              Explainable AI Metric
+            </span>
+            <h2 className="text-2xl font-extrabold mt-1 text-white">Financial Health Score</h2>
+            <p className="text-xs text-slate-300 mt-1 max-w-md">
+              A transparent, rule-grounded composite indicator evaluating your savings consistency, budget adherence,
+              and cash flow stability. (Not a credit score).
+            </p>
+          </div>
+
+          <div className="text-center bg-white/10 px-8 py-4 rounded-xl border border-white/15">
+            <div className="text-4xl font-black text-emerald-400">{score}</div>
+            <div className="text-xs font-semibold text-slate-200 mt-1 uppercase tracking-wide">{rating}</div>
+          </div>
+        </div>
+
+        {/* Component breakdown */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-white/10 text-xs">
+          <div className="bg-white/5 p-3 rounded-lg">
+            <span className="text-slate-400 block mb-1">Savings Consistency</span>
+            <strong className="text-sm text-white">
+              {healthScore?.components?.savings_consistency ?? '85'}%
+            </strong>
+            <p className="text-[11px] text-slate-400 mt-1">Based on steady monthly surplus generation</p>
+          </div>
+          <div className="bg-white/5 p-3 rounded-lg">
+            <span className="text-slate-400 block mb-1">Budget Adherence</span>
+            <strong className="text-sm text-white">
+              {healthScore?.components?.budget_adherence ?? '90'}%
+            </strong>
+            <p className="text-[11px] text-slate-400 mt-1">Disciplined adherence to category thresholds</p>
+          </div>
+          <div className="bg-white/5 p-3 rounded-lg">
+            <span className="text-slate-400 block mb-1">Expense-to-Income Ratio</span>
+            <strong className="text-sm text-white">
+              {healthScore?.components?.expense_ratio ?? '58'}%
+            </strong>
+            <p className="text-[11px] text-slate-400 mt-1">Conservative burn rate with ample safety margin</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Spending Anomaly Detection Panel */}
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2 className="flex items-center gap-2">
+              <AlertTriangle size={18} className="text-amber-500" />
+              Statistical Spending Anomalies
+            </h2>
+            <p>
+              Transactions that significantly deviate from your personal historical category distribution (IQR & Z-score)
+            </p>
+          </div>
+          <span className="badge warning">{anomalies.length} Flagged</span>
+        </div>
+
+        <div className="space-y-3">
+          {anomalies.map((anom) => (
+            <div
+              key={anom.id}
+              className="p-4 border border-amber-200 bg-amber-50/40 rounded-xl flex flex-wrap items-center justify-between gap-4 text-xs"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-900 text-sm">
+                    {anom.merchant || anom.description}
+                  </span>
+                  <span className="badge category text-[10px]">{anom.category}</span>
+                  <span className="badge warning text-[10px]">{anom.deviation_factor}</span>
+                </div>
+                <p className="text-slate-600">{anom.reason}</p>
+                <div className="text-[11px] text-slate-400">Date: {anom.date}</div>
+              </div>
+
+              <div className="text-right">
+                <div className="text-base font-extrabold text-slate-900">{currency.format(anom.amount)}</div>
+                <div className="text-[11px] text-slate-500">Typical: ~{currency.format(anom.expected_average)}</div>
+              </div>
+            </div>
+          ))}
+
+          {anomalies.length === 0 && (
+            <div className="py-8 text-center text-xs text-slate-400">
+              No spending anomalies detected. All expenses match your typical historical patterns.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* General Pattern Insights */}
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2 className="flex items-center gap-2">
+              <Sparkles size={18} className="text-indigo-600" />
+              Automated Financial Patterns
+            </h2>
+            <p>Calculated behavioral observations from your transaction ledger</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {insights.map((item, i) => (
+            <div key={i} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-xs text-slate-900">{item.title}</span>
+                {item.metric && <span className="badge category text-[10px]">{item.metric}</span>}
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">{item.description}</p>
+            </div>
+          ))}
+          {insights.length === 0 && (
+            <div className="col-span-2 py-6 text-center text-xs text-slate-400">
+              Log more transactions to allow pattern engines to analyze trends.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

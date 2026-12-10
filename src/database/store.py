@@ -4,9 +4,11 @@ import os
 import re
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
+from bson.decimal128 import Decimal128
 from sqlalchemy import text
 
 from .connection import SessionLocal, engine, init_db
@@ -24,6 +26,26 @@ class MongoStore:
         self.transactions = self.database.transactions
         self.budgets = self.database.budgets
         self._indexes_ready = False
+
+    @staticmethod
+    def _encode_money(document: dict[str, Any]) -> dict[str, Any]:
+        stored = dict(document)
+        amount = stored.get("amount")
+        if isinstance(amount, Decimal):
+            stored["amount"] = Decimal128(amount)
+        return stored
+
+    @staticmethod
+    def _decode_money(document: dict[str, Any] | None) -> dict[str, Any] | None:
+        if document is None:
+            return None
+        result = {key: value for key, value in document.items() if key != "_id"}
+        amount = result.get("amount")
+        if isinstance(amount, Decimal128):
+            result["amount"] = amount.to_decimal()
+        elif amount is not None:
+            result["amount"] = Decimal(str(amount))
+        return result
 
     def ping(self) -> None:
         self.client.admin.command("ping")
@@ -67,13 +89,15 @@ class MongoStore:
                 {"description": {"$regex": safe_search, "$options": "i"}},
                 {"merchant": {"$regex": safe_search, "$options": "i"}},
             ]
-        return list(self.transactions.find(query, {"_id": 0}).sort("date", -1))
+        return [self._decode_money(document) for document in self.transactions.find(query, {"_id": 0}).sort("date", -1)]
 
     def get_transaction(self, transaction_id: str, user_id: int) -> dict[str, Any] | None:
-        return self.transactions.find_one({"id": transaction_id, "user_id": user_id}, {"_id": 0})
+        return self._decode_money(self.transactions.find_one({"id": transaction_id, "user_id": user_id}, {"_id": 0}))
 
     def save_transaction(self, document: dict[str, Any]) -> dict[str, Any]:
-        self.transactions.replace_one({"id": document["id"], "user_id": document["user_id"]}, document, upsert=True)
+        self.transactions.replace_one(
+            {"id": document["id"], "user_id": document["user_id"]}, self._encode_money(document), upsert=True
+        )
         return document
 
     def delete_transaction(self, transaction_id: str, user_id: int) -> bool:
@@ -84,7 +108,7 @@ class MongoStore:
         columns = ["id", "date", "description", "amount", "type", "category", "payment_method", "merchant", "notes"]
         if not rows:
             return pd.DataFrame(columns=columns)
-        return pd.DataFrame(rows)
+        return pd.DataFrame([self._decode_money(row) for row in rows])
 
     def replace_transactions(self, user_id: int, documents: list[dict[str, Any]]) -> None:
         # Replace a user's import as one MongoDB transaction. If insertion fails,
@@ -93,28 +117,37 @@ class MongoStore:
             with session.start_transaction():
                 self.transactions.delete_many({"user_id": user_id}, session=session)
                 if documents:
-                    self.transactions.insert_many(documents, session=session)
+                    self.transactions.insert_many([self._encode_money(document) for document in documents], session=session)
+
+    def existing_transaction_ids(self, user_id: int, transaction_ids: list[str]) -> set[str]:
+        if not transaction_ids:
+            return set()
+        return set(self.transactions.distinct("id", {"user_id": user_id, "id": {"$in": transaction_ids}}))
+
+    def append_transactions(self, user_id: int, documents: list[dict[str, Any]]) -> None:
+        if documents:
+            self.transactions.insert_many([self._encode_money(document) for document in documents], ordered=True)
 
     def list_budgets(self, user_id: int, month_year: str | None = None) -> list[dict[str, Any]]:
         query: dict[str, Any] = {"user_id": user_id}
         if month_year:
             query["month_year"] = month_year
-        return list(self.budgets.find(query, {"_id": 0}).sort([("month_year", -1), ("category", 1)]))
+        return [self._decode_money(document) for document in self.budgets.find(query, {"_id": 0}).sort([("month_year", -1), ("category", 1)])]
 
-    def save_budget(self, user_id: int, category: str, amount: float, month_year: str) -> dict[str, Any]:
+    def save_budget(self, user_id: int, category: str, amount: Decimal, month_year: str) -> dict[str, Any]:
         existing = self.budgets.find_one({"user_id": user_id, "category": category, "month_year": month_year})
         document = existing or {"id": self._next_id("budgets"), "user_id": user_id, "category": category, "month_year": month_year}
         document["amount"] = amount
-        self.budgets.replace_one({"id": document["id"]}, document, upsert=True)
-        return {key: value for key, value in document.items() if key != "_id"}
+        self.budgets.replace_one({"id": document["id"]}, self._encode_money(document), upsert=True)
+        return self._decode_money(document)
 
     def update_budget(self, budget_id: int, user_id: int, values: dict[str, Any]) -> dict[str, Any] | None:
         budget = self.budgets.find_one({"id": budget_id, "user_id": user_id})
         if not budget:
             return None
         budget.update(values)
-        self.budgets.replace_one({"id": budget_id, "user_id": user_id}, budget)
-        return {key: value for key, value in budget.items() if key != "_id"}
+        self.budgets.replace_one({"id": budget_id, "user_id": user_id}, self._encode_money(budget))
+        return self._decode_money(budget)
 
 
 class Store:

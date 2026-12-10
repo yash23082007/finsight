@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+from decimal import Decimal
+import re
+from typing import Any
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from backend.core.deps import current_user, get_db
+from backend.services.data_service import dataframe_for
+from backend.services.summary_service import calculate_dashboard_summary
+from src.database.models import User
+
+router = APIRouter(prefix="/api/ai", tags=["ai-copilot"])
+
+
+class AICoPilotQuery(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+    history: list[dict[str, str]] = []
+
+
+class AICoPilotResponse(BaseModel):
+    reply: str
+    tool_called: str
+    evidence: dict[str, Any]
+    suggested_followups: list[str]
+
+
+@router.post("/copilot", response_model=AICoPilotResponse)
+def copilot_chat(
+    payload: AICoPilotQuery,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> AICoPilotResponse:
+    query = payload.message.lower().strip()
+    frame = dataframe_for(db, user)
+    summary = calculate_dashboard_summary(db, user)
+
+    # Tool dispatch based on semantic query classification
+    # 1. Biggest expense / Where did my money go / Category breakdown
+    if any(k in query for k in ("where", "category", "biggest", "breakdown", "food", "dining", "shopping", "spend on")):
+        categories = summary["categories"]
+        if not categories:
+            reply = "You don't have any recorded expenses yet. Once you log or import transactions, I will analyze your top spending categories."
+            evidence = {"categories": []}
+        else:
+            top_cat = categories[0]
+            total_exp = summary["expenses"]
+            pct = round((top_cat["value"] / max(1.0, total_exp)) * 100, 1)
+            cat_list_str = ", ".join([f"{c['name']} (₹{c['value']:,.0f})" for c in categories[:4]])
+            reply = (
+                f"Your biggest expense category is **{top_cat['name']}**, accounting for **₹{top_cat['value']:,.2f}** "
+                f"({pct}% of your total ₹{total_exp:,.2f} expenditure). "
+                f"\n\nTop categories: {cat_list_str}."
+            )
+            evidence = {"top_category": top_cat, "all_categories": categories[:5], "total_expenses": total_exp}
+        return AICoPilotResponse(
+            reply=reply,
+            tool_called="get_category_breakdown",
+            evidence=evidence,
+            suggested_followups=[
+                "Why did my spending increase in this category?",
+                "How does this compare to last month?",
+                "What are my largest individual transactions?",
+            ],
+        )
+
+    # 2. Anomalies / Unusual spending
+    elif any(k in query for k in ("unusual", "anomaly", "anomalies", "spike", "weird", "flag")):
+        expenses = frame[frame["type"] == "Expense"] if not frame.empty and "type" in frame.columns else None
+        if expenses is not None and not expenses.empty and len(expenses) >= 3:
+            max_row = expenses.sort_values("amount", ascending=False).iloc[0]
+            amt = float(max_row["amount"])
+            mean_amt = float(expenses["amount"].mean())
+            reply = (
+                f"Your largest recorded expense is **₹{amt:,.2f}** on **{max_row['date']}** for "
+                f"**{max_row['description']}** ({max_row.get('category', 'Other')}). "
+                f"It is {round(amt / max(1.0, mean_amt), 1)}x the average recorded expense of ₹{mean_amt:,.2f}. "
+                "This comparison alone does not establish that the transaction is anomalous."
+            )
+            evidence = {"spike_transaction": {"description": str(max_row["description"]), "amount": amt, "date": str(max_row["date"])}}
+        else:
+            reply = "I need at least three recorded expense transactions before I can compare spending. This is a basic comparison, not a validated anomaly model."
+            evidence = {"expense_transactions_available": len(expenses) if expenses is not None else 0}
+        return AICoPilotResponse(
+            reply=reply,
+            tool_called="summarize_spending",
+            evidence=evidence,
+            suggested_followups=[
+                "What is my projected next month cash flow?",
+                "Show my monthly savings rate",
+                "How much should I set aside for emergency funds?",
+            ],
+        )
+
+    # 3. Affordability question ("Can I afford...")
+    elif "afford" in query or "buy" in query or "purchase" in query:
+        numbers = re.findall(r"\b\d[\d,]*(?:\.\d{1,2})?\b", payload.message)
+        if not numbers:
+            reply = (
+                "Please include the purchase price so I can compare it with your recorded cash flow. "
+                "I cannot determine affordability from transaction history alone because it does not show your current balance, debts, or upcoming obligations."
+            )
+            evidence = {}
+            tool_called = "request_purchase_amount"
+        elif not summary["monthly"]:
+            reply = (
+                "There are no dated monthly transactions to compare with this purchase. Transaction history also cannot establish your available bank balance, debts, or upcoming obligations."
+            )
+            evidence = {"purchase_amount": float(Decimal(numbers[0].replace(",", ""))), "historical_months": 0}
+            tool_called = "summarize_affordability_inputs"
+        else:
+            purchase_amt = Decimal(numbers[0].replace(",", ""))
+            latest_month = summary["monthly"][-1]
+            monthly_savings = Decimal(str(latest_month["savings"]))
+            after_purchase = monthly_savings - purchase_amt
+            reply = (
+                f"In your latest recorded month ({latest_month['month']}), net transaction cash flow was "
+                f"₹{monthly_savings:,.2f}. If the **₹{purchase_amt:,.2f}** purchase were paid entirely from that month's "
+                f"net inflow, the arithmetic remainder would be **₹{after_purchase:,.2f}**. This is not an affordability "
+                "assessment and excludes current balances, debts, and unrecorded obligations."
+            )
+            evidence = {
+                "purchase_amount": float(purchase_amt),
+                "latest_recorded_month": latest_month["month"],
+                "latest_month_net_cash_flow": float(monthly_savings),
+                "arithmetic_remainder": float(after_purchase),
+            }
+            tool_called = "summarize_affordability_inputs"
+        return AICoPilotResponse(
+            reply=reply,
+            tool_called=tool_called,
+            evidence=evidence,
+            suggested_followups=[
+                "How will this affect my 6-month savings goal?",
+                "What happens if I cut dining expenses by ₹2,000?",
+                "Give me a complete cash flow summary",
+            ],
+        )
+
+    # 4. Forecast / Future projection
+    elif any(k in query for k in ("forecast", "future", "next month", "estimate", "project")):
+        monthly_history = summary["monthly"]
+        if len(monthly_history) < 3:
+            reply = (
+                "I need at least three recorded months of transactions before I can provide a historical trend estimate. "
+                "No forecast or confidence range is available yet."
+            )
+            evidence = {"historical_months": len(monthly_history), "forecast_available": False}
+        elif not any(month["income"] > 0 for month in monthly_history) or not any(
+            month["expenses"] > 0 for month in monthly_history
+        ):
+            reply = "Record both income and expense transactions before requesting a cash-flow estimate. No amounts have been inferred."
+            evidence = {"historical_months": len(monthly_history), "forecast_available": False}
+        else:
+            recent_months = monthly_history[-3:]
+            month_count = Decimal(len(recent_months))
+            inc = sum((Decimal(str(month["income"])) for month in recent_months), Decimal("0.00")) / month_count
+            exp = sum((Decimal(str(month["expenses"])) for month in recent_months), Decimal("0.00")) / month_count
+            proj_sav = inc - exp
+            reply = (
+                f"Across your last three recorded months, average monthly income was **₹{inc:,.2f}** and average "
+                f"monthly expenses were **₹{exp:,.2f}**, for an average net cash flow of **₹{proj_sav:,.2f}**. "
+                "This is a simple historical average, not a predictive model or guarantee."
+            )
+            evidence = {
+                "historical_months_used": [month["month"] for month in recent_months],
+                "average_monthly_income": float(inc),
+                "average_monthly_expense": float(exp),
+                "average_monthly_net_cash_flow": float(proj_sav),
+                "forecast_available": True,
+            }
+        return AICoPilotResponse(
+            reply=reply,
+            tool_called="get_cashflow_forecast",
+            evidence=evidence,
+            suggested_followups=[
+                "Can I afford a ₹25,000 planned purchase?",
+                "Where can I cut spending by 10%?",
+                "Show my budget utilization",
+            ],
+        )
+
+    # 5. Default Financial Summary
+    else:
+        inc = summary["income"]
+        exp = summary["expenses"]
+        sav = summary["savings"]
+        rate = summary["savings_rate"]
+        reply = (
+            f"Here is your verified financial overview: \n\n"
+            f"- **Recorded Income:** ₹{inc:,.2f}\n"
+            f"- **Recorded Expenses:** ₹{exp:,.2f}\n"
+            f"- **Net Savings:** ₹{sav:,.2f}\n"
+            f"- **Savings Rate:** {rate:.1f}%\n\n"
+            f"You have **{len(summary['recent_transactions'])} recent transactions** recorded. "
+            "How can I assist you with your budgets, goals, or expense analysis today?"
+        )
+        return AICoPilotResponse(
+            reply=reply,
+            tool_called="get_financial_summary",
+            evidence=summary,
+            suggested_followups=[
+                "Where did my money go this month?",
+                "Detect unusual spending transactions",
+                "Can I afford a planned purchase?",
+                "Estimate my next month's cash flow",
+            ],
+        )

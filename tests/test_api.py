@@ -4,6 +4,8 @@ import uuid
 import pytest
 import pandas as pd
 from fastapi.testclient import TestClient
+from src.database.connection import SessionLocal
+from src.database.models import User
 
 # Ensure SQLite is used during test runs
 os.environ["MONGODB_URI"] = ""
@@ -174,6 +176,131 @@ def test_budgets(client):
     assert b_up.status_code == 200
     assert b_up.json()["amount"] == 9000.0
 
+def test_unverified_checkout_cannot_activate_a_paid_plan(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Billing User"})
+
+    order = client.post("/api/monetization/orders", json={"plan_code": "pro", "billing_cycle": "monthly"})
+    assert order.status_code == 503
+
+    verification = client.post("/api/monetization/verify", json={
+        "razorpay_order_id": "order_forged",
+        "razorpay_payment_id": "pay_forged",
+        "razorpay_signature": "sandbox_verified_signature",
+        "plan_code": "pro",
+    })
+    assert verification.status_code == 503
+    assert client.get("/api/monetization/subscription").json()["plan_code"] == "free"
+
+def test_admin_metrics_are_not_available_to_regular_users(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Regular User"})
+
+    response = client.get("/api/monetization/admin/metrics")
+
+    assert response.status_code == 403
+
+def test_stale_user_tier_does_not_grant_paid_subscription(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Stale Tier User"})
+    db = SessionLocal()
+    try:
+        db.query(User).filter(User.email == email).update({"tier": "pro"})
+        db.commit()
+    finally:
+        db.close()
+
+    subscription = client.get("/api/monetization/subscription")
+
+    assert subscription.status_code == 200
+    assert subscription.json()["plan_code"] == "free"
+
+
+def test_forecast_and_copilot_do_not_invent_values_without_history(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "No History User"})
+
+    forecast = client.get("/api/analytics/forecast")
+    assert forecast.status_code == 200
+    assert forecast.json()["available"] is False
+    assert forecast.json()["projections"] == []
+
+    copilot = client.post("/api/ai/copilot", json={"message": "Estimate my next month cash flow"})
+    assert copilot.status_code == 200
+    assert copilot.json()["evidence"]["forecast_available"] is False
+    assert "three recorded months" in copilot.json()["reply"]
+    assert "50,000" not in copilot.json()["reply"]
+
+
+def test_affordability_copilot_requests_a_price_instead_of_assuming_one(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Price Needed User"})
+
+    response = client.post("/api/ai/copilot", json={"message": "Can I afford a purchase?"})
+
+    assert response.status_code == 200
+    assert response.json()["tool_called"] == "request_purchase_amount"
+    assert response.json()["evidence"] == {}
+    assert "include the purchase price" in response.json()["reply"]
+
+
+def test_what_if_simulation_requires_a_real_income_baseline(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "No Baseline User"})
+
+    response = client.post("/api/simulate/what-if", json={"horizon_months": 2})
+
+    assert response.status_code == 422
+    assert "provide a monthly income" in response.json()["detail"]
+
+
+def test_what_if_simulation_uses_recorded_monthly_averages(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Scenario User"})
+    for tx_date, description, amount, transaction_type in (
+        ("2026-09-01", "September salary", "100000.00", "Income"),
+        ("2026-09-02", "September expenses", "40000.00", "Expense"),
+        ("2026-10-01", "October salary", "120000.00", "Income"),
+        ("2026-10-02", "October expenses", "60000.00", "Expense"),
+    ):
+        response = client.post("/api/transactions", json={
+            "date": tx_date,
+            "description": description,
+            "amount": amount,
+            "type": transaction_type,
+            "category": "Other",
+        })
+        assert response.status_code == 201
+
+    response = client.post("/api/simulate/what-if", json={
+        "monthly_expense_reduction": "1000.00",
+        "monthly_savings_addition": "2000.00",
+        "planned_purchase_amount": "10000.00",
+        "target_goal_amount": "50000.00",
+        "horizon_months": 2,
+    })
+
+    assert response.status_code == 200
+    assert response.json()["projected_monthly_savings"] == 63000.0
+    assert response.json()["projected_balance_timeline"][0]["projected_balance"] == 53000.0
+    assert response.json()["projected_net_savings_over_horizon"] == 116000.0
+
+
+def test_admin_can_access_admin_metrics(client):
+    email = f"admin_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Admin User"})
+    db = SessionLocal()
+    try:
+        db.query(User).filter(User.email == email).update({"role": "admin"})
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.get("/api/monetization/admin/metrics")
+
+    assert response.status_code == 200
+    assert response.json()["revenue_metrics_available"] is False
+
 def test_csv_import_export(client):
     email = f"user_{uuid.uuid4().hex[:8]}@example.com"
     client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "CSV User"})
@@ -183,9 +310,24 @@ def test_csv_import_export(client):
         "2026-11-01,Coffee,120.00,Expense,Food,UPI,Cafe\n"
         "2026-11-02,Book,450.00,Expense,Education,Card,Bookstore\n"
     )
-    res = client.post(
+    preview = client.post(
+        "/api/import/csv/preview",
+        files={"file": ("transactions.csv", csv_content.encode("utf-8"), "text/csv")}
+    )
+    assert preview.status_code == 200
+    assert preview.json()["valid_rows"] == 2
+    assert len(client.get("/api/transactions").json()) == 0
+
+    unconfirmed = client.post(
         "/api/import/csv",
         files={"file": ("transactions.csv", csv_content.encode("utf-8"), "text/csv")}
+    )
+    assert unconfirmed.status_code == 409
+
+    res = client.post(
+        "/api/import/csv",
+        files={"file": ("transactions.csv", csv_content.encode("utf-8"), "text/csv")},
+        data={"confirm": "true"},
     )
     assert res.status_code == 200
     assert res.json()["imported"] == 2
@@ -193,6 +335,17 @@ def test_csv_import_export(client):
     # Check transactions imported
     txs = client.get("/api/transactions")
     assert len(txs.json()) == 2
+
+    # Re-importing the same statement is idempotent and preserves existing rows.
+    repeated = client.post(
+        "/api/import/csv",
+        files={"file": ("transactions.csv", csv_content.encode("utf-8"), "text/csv")},
+        data={"confirm": "true"},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["imported"] == 0
+    assert repeated.json()["report"]["duplicates_skipped"] == 2
+    assert len(client.get("/api/transactions").json()) == 2
 
     # Export CSV
     export = client.get("/api/export/csv")
@@ -204,7 +357,10 @@ def test_mongodb_csv_import_serializes_dates(monkeypatch):
     captured = {}
 
     class MongoStub:
-        def replace_transactions(self, user_id, documents):
+        def existing_transaction_ids(self, user_id, transaction_ids):
+            return set()
+
+        def append_transactions(self, user_id, documents):
             captured["user_id"] = user_id
             captured["documents"] = documents
 
@@ -221,4 +377,55 @@ def test_mongodb_csv_import_serializes_dates(monkeypatch):
     assert result["imported"] == 1
     assert captured["user_id"] == 123
     assert captured["documents"][0]["date"] == "2026-11-01"
+
+
+def test_csv_import_appends_instead_of_replacing(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Append User"})
+    existing = client.post("/api/transactions", json={
+        "date": "2026-11-01", "description": "Existing transaction", "amount": 25,
+        "type": "Expense", "category": "Other",
+    })
+    assert existing.status_code == 201
+
+    content = "date,description,amount,type\n2026-11-02,Coffee,120,Expense\n"
+    imported = client.post("/api/import/csv", files={"file": ("append.csv", content.encode(), "text/csv")}, data={"confirm": "true"})
+
+    assert imported.status_code == 200
+    assert imported.json()["imported"] == 1
+    transactions = client.get("/api/transactions").json()
+    assert {row["description"] for row in transactions} == {"Existing transaction", "Coffee"}
+
+
+def test_money_inputs_and_dashboard_totals_keep_cent_precision(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Money User"})
+    for description, amount in (("First", "0.10"), ("Second", "0.20")):
+        response = client.post("/api/transactions", json={
+            "date": "2026-11-01", "description": description, "amount": amount,
+            "type": "Expense", "category": "Other",
+        })
+        assert response.status_code == 201
+    assert client.get("/api/dashboard").json()["expenses"] == 0.3
+
+    invalid = client.post("/api/transactions", json={
+        "date": "2026-11-01", "description": "Sub-paise", "amount": "0.001",
+        "type": "Expense", "category": "Other",
+    })
+    assert invalid.status_code == 422
+
+
+def test_import_retains_identical_rows_and_skips_them_on_reimport(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Repeated Row User"})
+    content = "date,description,amount,type\n2026-11-01,Coffee,120.00,Expense\n2026-11-01,Coffee,120.00,Expense\n"
+
+    first = client.post("/api/import/csv", files={"file": ("repeated.csv", content.encode(), "text/csv")}, data={"confirm": "true"})
+    assert first.status_code == 200
+    assert first.json()["imported"] == 2
+    assert len(client.get("/api/transactions").json()) == 2
+
+    second = client.post("/api/import/csv", files={"file": ("repeated.csv", content.encode(), "text/csv")}, data={"confirm": "true"})
+    assert second.status_code == 200
+    assert second.json()["imported"] == 0
 

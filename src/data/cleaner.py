@@ -1,5 +1,7 @@
 import pandas as pd
 import uuid
+import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Tuple
 from src.utils.logging_config import logger
 
@@ -45,9 +47,17 @@ class DataCleaner:
                 
         # Handle amount parsing
         if 'amount' in df_clean.columns:
-            # Remove any currency symbols and commas
-            df_clean['amount'] = df_clean['amount'].astype("string").str.replace(r"[₹$€£¥,\s]", "", regex=True)
-            df_clean['amount'] = pd.to_numeric(df_clean['amount'], errors='coerce')
+            def parse_amount(value):
+                if pd.isna(value):
+                    return None
+                normalized = re.sub(r"[₹$€£¥,\s]", "", str(value))
+                try:
+                    amount = Decimal(normalized)
+                    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if amount.is_finite() else None
+                except (InvalidOperation, ValueError):
+                    return None
+
+            df_clean['amount'] = df_clean['amount'].map(parse_amount)
             
             invalid_amounts = int(df_clean['amount'].isna().sum())
             if invalid_amounts > 0:

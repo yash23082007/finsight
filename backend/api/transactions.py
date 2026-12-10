@@ -1,0 +1,414 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+import hashlib
+import io
+import json
+from typing import Any, Optional
+import uuid
+
+import pandas as pd
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from backend.core.config import MAX_UPLOAD_BYTES, MAX_UPLOAD_ROWS
+from backend.core.deps import current_user, get_db, store
+from backend.schemas.transactions import (
+    TransactionCreate,
+    TransactionResponse,
+    TransactionUpdate,
+)
+from backend.services.data_service import dataframe_for
+from src.data.cleaner import DataCleaner
+from src.data.document_parser import DocumentParser, MerchantNormalizer
+from src.data.validator import DataValidator
+from src.database.models import ImportBatch, Transaction, User
+from src.database.repository import Repository
+
+router = APIRouter(prefix="/api", tags=["transactions"])
+
+
+def load_dataframe(
+    db: Session | None,
+    frame: pd.DataFrame,
+    user: User | dict[str, Any],
+    batch_id: Optional[str] = None,
+    source_filename: str = "upload.csv",
+) -> dict[str, Any]:
+    cleaned, report = DataCleaner.clean_data(frame)
+    if cleaned.empty:
+        raise HTTPException(
+            status_code=422,
+            detail="No valid transactions found in the file. Please ensure dates, amounts, and transaction types are valid.",
+        )
+    user_id = user["id"] if isinstance(user, dict) else user.id
+    source_columns = {str(column).strip().lower(): column for column in frame.columns}
+    source_id_column = source_columns.get("transaction_id")
+    used_ids: set[str] = set()
+    occurrence_counts: dict[str, int] = {}
+    transactions = []
+
+    for index, row in cleaned.iterrows():
+        source_id = frame.at[index, source_id_column] if source_id_column is not None and index in frame.index else None
+        transaction_id = str(source_id).strip() if source_id is not None else ""
+        raw_desc = str(row.get("description", "Unknown"))
+        norm = MerchantNormalizer.normalize(raw_desc)
+
+        # Merge user category if user explicitly supplied it in CSV and it's not 'Other'
+        final_category = str(row.get("category", "")).strip()
+        if not final_category or final_category.lower() in ("other", "nan", "none"):
+            final_category = norm["category"]
+
+        final_merchant = str(row.get("merchant", "")).strip() or norm["merchant"]
+        final_payment_method = str(row.get("payment_method", "")).strip()
+        if not final_payment_method or final_payment_method.lower() in ("other", "nan", "none"):
+            final_payment_method = norm["payment_method"]
+
+        if transaction_id.lower() in {"", "nan", "none"} or transaction_id in used_ids:
+            stable_fields = {
+                "user_id": user_id,
+                "date": pd.to_datetime(row["date"]).date().isoformat(),
+                "description": raw_desc.strip().casefold(),
+                "amount": f"{Decimal(str(row['amount'])):.2f}",
+                "type": str(row.get("type", "Expense")).strip().casefold(),
+                "category": final_category.casefold(),
+                "payment_method": final_payment_method.casefold(),
+                "merchant": final_merchant.casefold(),
+                "notes": str(row.get("notes", "")).strip(),
+            }
+            fingerprint = hashlib.sha256(json.dumps(stable_fields, sort_keys=True).encode("utf-8")).hexdigest()
+            occurrence = occurrence_counts.get(fingerprint, 0)
+            occurrence_counts[fingerprint] = occurrence + 1
+            transaction_id = f"import_{fingerprint}_{occurrence}"
+        used_ids.add(transaction_id)
+
+        document = dict(
+            id=transaction_id,
+            date=pd.to_datetime(row["date"]).date(),
+            description=raw_desc,
+            normalized_description=norm["normalized_description"],
+            amount=Decimal(str(row["amount"])).quantize(Decimal("0.01")),
+            type=str(row.get("type", "Expense")),
+            category=final_category,
+            subcategory=norm["subcategory"],
+            payment_method=final_payment_method,
+            merchant=final_merchant,
+            vpa=norm["vpa"],
+            notes=str(row.get("notes", "")),
+            source_document=source_filename,
+            import_batch_id=batch_id,
+            categorization_confidence=0.85 if norm["merchant"] else 0.50,
+            user_id=user_id,
+        )
+        if store.mongo:
+            document["date"] = document["date"].isoformat()
+            transactions.append(document)
+        else:
+            transactions.append(Transaction(**document))
+
+    if store.mongo:
+        existing_ids = store.mongo.existing_transaction_ids(user_id, [item["id"] for item in transactions])
+        new_transactions = [item for item in transactions if item["id"] not in existing_ids]
+        store.mongo.append_transactions(user_id, new_transactions)
+    else:
+        candidate_ids = [item.id for item in transactions]
+        existing = {
+            transaction_id: owner_id
+            for transaction_id, owner_id in db.query(Transaction.id, Transaction.user_id)
+            .filter(Transaction.id.in_(candidate_ids))
+            .all()
+        }
+        for item in transactions:
+            if item.id in existing and existing[item.id] != user_id:
+                item.id = f"import_{hashlib.sha256(f'{user_id}:{item.id}'.encode()).hexdigest()}_0"
+        collision_ids = [item.id for item in transactions]
+        existing.update({
+            transaction_id: owner_id
+            for transaction_id, owner_id in db.query(Transaction.id, Transaction.user_id)
+            .filter(Transaction.id.in_(collision_ids))
+            .all()
+        })
+        new_transactions = [item for item in transactions if existing.get(item.id) != user_id]
+        for item in new_transactions:
+            if item.id in existing:
+                item.id = f"import_{hashlib.sha256(f'{user_id}:{item.id}:{uuid.uuid4()}'.encode()).hexdigest()}_0"
+        try:
+            db.add_all(new_transactions)
+            if batch_id:
+                batch_record = ImportBatch(
+                    id=batch_id,
+                    user_id=user_id,
+                    filename=source_filename,
+                    file_type=source_filename.split(".")[-1].lower(),
+                    total_records=len(transactions),
+                    inserted_records=len(new_transactions),
+                    duplicate_records=len(transactions) - len(new_transactions),
+                    status="completed",
+                )
+                db.add(batch_record)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+    report["duplicates_skipped"] = len(transactions) - len(new_transactions)
+    return {
+        "imported": len(new_transactions),
+        "batch_id": batch_id,
+        "report": report,
+    }
+
+
+async def parse_uploaded_file(file: UploadFile) -> tuple[pd.DataFrame, str]:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Missing filename")
+    lower_name = file.filename.lower()
+    if not lower_name.endswith((".csv", ".xlsx", ".xls", ".pdf")):
+        raise HTTPException(status_code=400, detail="Supported statement formats are CSV, Excel (.xlsx/.xls), and PDF.")
+
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"Files must be {MAX_UPLOAD_BYTES // (1024*1024)} MB or smaller")
+
+    try:
+        frame = DocumentParser.parse_file(file.filename, content)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not parse document: {exc}") from exc
+
+    if len(frame) > MAX_UPLOAD_ROWS:
+        raise HTTPException(status_code=413, detail=f"Statement contains more than {MAX_UPLOAD_ROWS} rows")
+
+    valid, report = DataValidator.validate_csv(frame)
+    if not valid:
+        raise HTTPException(status_code=422, detail=report)
+
+    return frame, file.filename
+
+
+@router.get("/transactions", response_model=list[TransactionResponse])
+def transactions(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    search: Optional[str] = Query(default=None),
+    transaction_type: Optional[str] = Query(default=None, alias="type"),
+    category: Optional[str] = None,
+) -> list[Transaction]:
+    if store.mongo:
+        return store.mongo.list_transactions(user["id"], search, transaction_type, category)
+    query = db.query(Transaction).filter(Transaction.user_id == user.id).order_by(Transaction.date.desc())
+    if transaction_type:
+        query = query.filter(Transaction.type == transaction_type)
+    if category:
+        query = query.filter(Transaction.category == category)
+    if search:
+        needle = f"%{search}%"
+        query = query.filter((Transaction.description.ilike(needle)) | (Transaction.merchant.ilike(needle)))
+    return query.all()
+
+
+@router.post("/transactions", response_model=TransactionResponse, status_code=201)
+def create_transaction(
+    payload: TransactionCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> Transaction:
+    norm = MerchantNormalizer.normalize(payload.description)
+    merchant = payload.merchant or norm["merchant"]
+    category = payload.category if payload.category != "Other" else norm["category"]
+
+    if store.mongo:
+        return store.mongo.save_transaction(
+            {
+                "id": str(uuid.uuid4()),
+                "user_id": user["id"],
+                **payload.model_dump(),
+                "merchant": merchant,
+                "category": category,
+                "date": payload.date.isoformat(),
+            }
+        )
+    transaction = Transaction(
+        id=str(uuid.uuid4()),
+        user_id=user.id,
+        normalized_description=norm["normalized_description"],
+        subcategory=norm["subcategory"],
+        vpa=norm["vpa"],
+        **payload.model_dump(),
+    )
+    if not transaction.merchant and merchant:
+        transaction.merchant = merchant
+    if transaction.category == "Other" and category != "Other":
+        transaction.category = category
+    return Repository(db).add_transaction(transaction)
+
+
+@router.put("/transactions/{transaction_id}", response_model=TransactionResponse)
+def update_transaction(
+    transaction_id: str,
+    payload: TransactionUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> Transaction:
+    if store.mongo:
+        transaction = store.mongo.get_transaction(transaction_id, user["id"])
+        if not transaction:
+            raise HTTPException(status_code=404, detail="Transaction not found")
+        transaction.update(payload.model_dump(exclude_unset=True))
+        if isinstance(transaction.get("date"), date):
+            transaction["date"] = transaction["date"].isoformat()
+        return store.mongo.save_transaction(transaction)
+    transaction = db.query(Transaction).filter(Transaction.id == transaction_id, Transaction.user_id == user.id).first()
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(transaction, field, value)
+    db.commit()
+    db.refresh(transaction)
+    return transaction
+
+
+@router.delete("/transactions/{transaction_id}", status_code=204)
+def delete_transaction(
+    transaction_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    if store.mongo:
+        if not store.mongo.delete_transaction(transaction_id, user["id"]):
+            raise HTTPException(status_code=404, detail="Transaction not found")
+        return
+    transaction = db.query(Transaction).filter(Transaction.id == transaction_id, Transaction.user_id == user.id).first()
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    db.delete(transaction)
+    db.commit()
+
+
+@router.post("/import/preview")
+@router.post("/import/csv/preview")
+async def preview_statement(
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    frame, filename = await parse_uploaded_file(file)
+    cleaned, report = DataCleaner.clean_data(frame)
+    if cleaned.empty:
+        raise HTTPException(status_code=422, detail="No valid transactions found in the file. Please check dates and amounts.")
+
+    preview_rows = []
+    for _, row in cleaned.head(20).iterrows():
+        raw_desc = str(row.get("description", "Unknown"))
+        norm = MerchantNormalizer.normalize(raw_desc)
+        cat = str(row.get("category", "")).strip() or norm["category"]
+        merch = str(row.get("merchant", "")).strip() or norm["merchant"]
+
+        preview_rows.append({
+            "date": pd.to_datetime(row["date"]).date().isoformat(),
+            "description": raw_desc,
+            "normalized_description": norm["normalized_description"],
+            "merchant": merch,
+            "category": cat,
+            "amount": round(float(row["amount"]), 2),
+            "type": str(row.get("type", "Expense")),
+            "payment_method": norm["payment_method"],
+            "vpa": norm["vpa"],
+        })
+
+    return {
+        "filename": filename,
+        "format": filename.split(".")[-1].upper(),
+        "rows_read": len(frame),
+        "valid_rows": len(cleaned),
+        "invalid_rows": report["invalid_rows_removed"],
+        "preview_rows": preview_rows,
+        "preview_truncated": len(cleaned) > len(preview_rows),
+    }
+
+
+@router.post("/import")
+@router.post("/import/csv")
+async def import_statement(
+    file: UploadFile = File(...),
+    confirm: bool = Form(default=False),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    if not confirm:
+        raise HTTPException(status_code=409, detail="Preview the statement and confirm the import before saving transactions")
+    frame, filename = await parse_uploaded_file(file)
+    batch_id = f"batch_{uuid.uuid4().hex[:12]}"
+    return load_dataframe(db, frame, user, batch_id=batch_id, source_filename=filename)
+
+
+@router.get("/import/batches")
+def list_import_batches(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[dict[str, Any]]:
+    if store.mongo:
+        return []
+    batches = db.query(ImportBatch).filter(ImportBatch.user_id == user.id).order_by(ImportBatch.created_at.desc()).all()
+    return [
+        {
+            "id": b.id,
+            "filename": b.filename,
+            "file_type": b.file_type,
+            "total_records": b.total_records,
+            "inserted_records": b.inserted_records,
+            "duplicate_records": b.duplicate_records,
+            "status": b.status,
+            "created_at": b.created_at.isoformat() if b.created_at else None,
+        }
+        for b in batches
+    ]
+
+
+@router.post("/import/batches/{batch_id}/rollback")
+def rollback_import_batch(
+    batch_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    if store.mongo:
+        raise HTTPException(status_code=501, detail="Batch rollback not supported on MongoDB store")
+
+    batch = db.query(ImportBatch).filter(ImportBatch.id == batch_id, ImportBatch.user_id == user.id).first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="Import batch not found")
+    if batch.status == "rolled_back":
+        raise HTTPException(status_code=400, detail="This batch has already been rolled back")
+
+    deleted_count = db.query(Transaction).filter(
+        Transaction.import_batch_id == batch_id,
+        Transaction.user_id == user.id,
+    ).delete(synchronize_session=False)
+
+    batch.status = "rolled_back"
+    db.commit()
+
+    return {
+        "batch_id": batch_id,
+        "status": "rolled_back",
+        "deleted_transactions": deleted_count,
+        "message": f"Successfully rolled back {deleted_count} transactions imported from {batch.filename}",
+    }
+
+
+@router.get("/export/csv")
+def export_csv(db: Session = Depends(get_db), user: User = Depends(current_user)) -> StreamingResponse:
+    frame = dataframe_for(db, user)
+    for column in ("description", "merchant", "notes", "category", "payment_method"):
+        if column in frame.columns:
+            frame[column] = frame[column].map(
+                lambda value: "'" + str(value) if str(value).startswith(("=", "+", "-", "@")) else value
+            )
+    stream = io.StringIO()
+    frame.to_csv(stream, index=False)
+    stream.seek(0)
+    return StreamingResponse(
+        iter([stream.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=finsight-transactions.csv"},
+    )

@@ -1,5 +1,10 @@
 import pytest
 import pandas as pd
+from sqlalchemy import create_engine, text
+from decimal import Decimal
+from src.database import connection
+from src.database.models import Base
+from src.database.store import MongoStore
 from src.data.cleaner import DataCleaner
 from src.data.validator import DataValidator
 from src.analytics.health_score import HealthScoreCalculator
@@ -51,6 +56,21 @@ def test_cleaner_preserves_iso_and_day_first_dates():
 
     assert cleaned['date'].dt.strftime('%Y-%m-%d').tolist() == ['2026-11-01', '2026-11-01']
 
+
+def test_cleaner_rounds_currency_to_paise_without_binary_float():
+    cleaned, _ = DataCleaner.clean_data(pd.DataFrame({
+        "date": ["2026-11-01"], "description": ["Rounding"], "amount": ["₹1.005"], "type": ["Expense"],
+    }))
+
+    assert cleaned.iloc[0]["amount"] == Decimal("1.01")
+
+
+def test_mongodb_money_round_trip_preserves_decimal():
+    stored = MongoStore._encode_money({"amount": Decimal("0.10")})
+    restored = MongoStore._decode_money(stored)
+
+    assert restored["amount"] == Decimal("0.10")
+
 def test_health_score():
     # Perfect score scenario
     df = pd.DataFrame({
@@ -67,3 +87,19 @@ def test_health_score():
     
     res = HealthScoreCalculator.calculate_score(df)
     assert res['score'] > 80 # Should be a very high score
+
+
+def test_database_initialization_preserves_unowned_legacy_rows(monkeypatch, tmp_path):
+    test_engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    Base.metadata.create_all(bind=test_engine)
+    with test_engine.begin() as db:
+        db.execute(text("INSERT INTO transactions (id, date, description, amount, type, category, payment_method, merchant, notes, user_id) VALUES ('legacy-tx', '2024-01-01', 'Legacy transaction', 10, 'Expense', 'Other', 'Other', '', '', NULL)"))
+        db.execute(text("INSERT INTO budgets (category, amount, month_year, user_id) VALUES ('Legacy', 20, '2024-01', NULL)"))
+
+    monkeypatch.setattr(connection, "engine", test_engine)
+    connection.init_db()
+
+    with test_engine.connect() as db:
+        assert db.execute(text("SELECT COUNT(*) FROM transactions WHERE id = 'legacy-tx'")).scalar_one() == 1
+        assert db.execute(text("SELECT COUNT(*) FROM budgets WHERE category = 'Legacy'")).scalar_one() == 1
+    test_engine.dispose()

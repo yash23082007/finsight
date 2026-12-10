@@ -48,9 +48,37 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
-            for table, column in (("transactions", "user_id"), ("budgets", "user_id")):
-                columns = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({table})")}
-                if column not in columns:
-                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER")
-            connection.exec_driver_sql("DELETE FROM transactions WHERE user_id IS NULL")
-            connection.exec_driver_sql("DELETE FROM budgets WHERE user_id IS NULL")
+            # Upgrade users table columns
+            user_cols = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(users)")}
+            if "tier" not in user_cols:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN tier VARCHAR DEFAULT 'free'")
+            if "role" not in user_cols:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN role VARCHAR DEFAULT 'user'")
+            if "created_at" not in user_cols:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN created_at DATETIME")
+
+            # Upgrade transactions table columns
+            tx_cols = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(transactions)")}
+            if "user_id" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN user_id INTEGER")
+            if "normalized_description" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN normalized_description VARCHAR")
+            if "subcategory" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN subcategory VARCHAR")
+            if "vpa" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN vpa VARCHAR")
+            if "source_document" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN source_document VARCHAR")
+            if "import_batch_id" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN import_batch_id VARCHAR")
+            if "categorization_confidence" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN categorization_confidence NUMERIC(4,2)")
+            if "created_at" not in tx_cols:
+                connection.exec_driver_sql("ALTER TABLE transactions ADD COLUMN created_at DATETIME")
+
+            # Upgrade budgets table columns
+            budget_cols = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(budgets)")}
+            if "user_id" not in budget_cols:
+                connection.exec_driver_sql("ALTER TABLE budgets ADD COLUMN user_id INTEGER")
+            if "created_at" not in budget_cols:
+                connection.exec_driver_sql("ALTER TABLE budgets ADD COLUMN created_at DATETIME")

@@ -16,6 +16,10 @@ class HealthScoreCalculator:
             }
             
         df = df.copy()
+        # The score is a heuristic, not an authoritative balance. Normalize
+        # Decimal money values to float only for this statistical calculation.
+        if 'amount' in df.columns:
+            df['amount'] = pd.to_numeric(df['amount'], errors='coerce').fillna(0.0)
         df['date'] = pd.to_datetime(df['date'], errors='coerce')
         df = df.dropna(subset=['date'])
         if df.empty:

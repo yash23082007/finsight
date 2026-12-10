@@ -1,0 +1,605 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Download,
+  Filter,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  Upload,
+  X,
+  FileSpreadsheet,
+  CheckCircle,
+} from 'lucide-react';
+import api, { formatApiError } from '../api';
+
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+
+export default function TransactionsView({ onRefresh }) {
+  const [transactions, setTransactions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [dateFilter, setDateFilter] = useState('All');
+
+  // Modals
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showBatchesModal, setShowBatchesModal] = useState(false);
+  const [batches, setBatches] = useState([]);
+
+  // Import flow state
+  const [uploadFile, setUploadFile] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importSuccess, setImportSuccess] = useState('');
+
+  // Add transaction form state
+  const [newTx, setNewTx] = useState({
+    date: new Date().toISOString().split('T')[0],
+    description: '',
+    amount: '',
+    type: 'Expense',
+    category: 'Other',
+    merchant: '',
+    payment_method: 'UPI',
+    notes: '',
+  });
+
+  const loadData = () => {
+    setLoading(true);
+    api.get('/transactions')
+      .then((res) => {
+        setTransactions(res.data);
+      })
+      .catch((err) => setError(formatApiError(err, 'Failed to load transactions')))
+      .finally(() => setLoading(false));
+  };
+
+  const loadBatches = () => {
+    api.get('/import/batches')
+      .then((res) => setBatches(res.data))
+      .catch(() => setBatches([]));
+  };
+
+  useEffect(() => {
+    loadData();
+    loadBatches();
+  }, []);
+
+  const categories = useMemo(() => {
+    const set = new Set();
+    transactions.forEach((tx) => {
+      if (tx.category) set.add(tx.category);
+    });
+    return Array.from(set).sort();
+  }, [transactions]);
+
+  const filtered = useMemo(() => {
+    return transactions.filter((tx) => {
+      if (typeFilter !== 'All' && tx.type !== typeFilter) return false;
+      if (categoryFilter !== 'All' && tx.category !== categoryFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const text = `${tx.description} ${tx.merchant || ''} ${tx.category || ''} ${tx.notes || ''}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [transactions, typeFilter, categoryFilter, search]);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/transactions', {
+        ...newTx,
+        amount: Number(newTx.amount),
+      });
+      setShowAddModal(false);
+      setNewTx({
+        date: new Date().toISOString().split('T')[0],
+        description: '',
+        amount: '',
+        type: 'Expense',
+        category: 'Other',
+        merchant: '',
+        payment_method: 'UPI',
+        notes: '',
+      });
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Could not save transaction'));
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this transaction?')) return;
+    try {
+      await api.delete(`/transactions/${id}`);
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Could not delete transaction'));
+    }
+  };
+
+  const handleFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadFile(file);
+    setPreviewing(true);
+    setImportPreview(null);
+    setImportSuccess('');
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await api.post('/import/preview', formData);
+      setImportPreview(res.data);
+    } catch (err) {
+      alert(formatApiError(err, 'Could not parse statement'));
+      setUploadFile(null);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!uploadFile) return;
+    setImporting(true);
+    const formData = new FormData();
+    formData.append('file', uploadFile);
+    formData.append('confirm', 'true');
+
+    try {
+      const res = await api.post('/import', formData);
+      setImportSuccess(
+        `Successfully imported ${res.data.imported} transactions! (${res.data.report?.duplicates_skipped || 0} duplicates skipped)`
+      );
+      setImportPreview(null);
+      setUploadFile(null);
+      loadData();
+      loadBatches();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Import failed'));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleRollbackBatch = async (batchId) => {
+    if (!window.confirm('Roll back this import batch? All imported rows from this file will be removed.')) return;
+    try {
+      const res = await api.post(`/import/batches/${batchId}/rollback`);
+      alert(res.data.message);
+      loadData();
+      loadBatches();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Failed to rollback batch'));
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const res = await api.get('/export/csv', { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'finsight-transactions.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(formatApiError(err, 'Could not export CSV'));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3 flex-1">
+          <div className="flex items-center gap-2 bg-white px-3 py-2 border border-slate-200 rounded-lg w-72">
+            <Search size={16} className="text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search description, merchant..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full text-xs outline-none bg-transparent"
+            />
+          </div>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="text-xs py-2 px-3 bg-white border border-slate-200 rounded-lg text-slate-700 outline-none"
+          >
+            <option value="All">All Types</option>
+            <option value="Expense">Expenses Only</option>
+            <option value="Income">Income Only</option>
+          </select>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="text-xs py-2 px-3 bg-white border border-slate-200 rounded-lg text-slate-700 outline-none max-w-[160px]"
+          >
+            <option value="All">All Categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowBatchesModal(true)}
+            className="secondary-button text-xs"
+            title="Import History & Rollback"
+          >
+            <RotateCcw size={14} /> Batches ({batches.length})
+          </button>
+          <button onClick={handleExportCsv} className="secondary-button text-xs" title="Export CSV">
+            <Download size={14} /> Export
+          </button>
+          <button onClick={() => setShowImportModal(true)} className="secondary-button text-xs">
+            <Upload size={14} /> Import Statement
+          </button>
+          <button onClick={() => setShowAddModal(true)} className="primary-button text-xs">
+            <Plus size={14} /> Add Transaction
+          </button>
+        </div>
+      </div>
+
+      {importSuccess && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <CheckCircle size={15} /> {importSuccess}
+          </span>
+          <button onClick={() => setImportSuccess('')} className="text-emerald-700 font-bold">
+            &times;
+          </button>
+        </div>
+      )}
+
+      {/* Transactions Table Panel */}
+      <div className="panel p-0 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Narration & Merchant</th>
+                <th>Category</th>
+                <th>Method</th>
+                <th className="text-right">Amount</th>
+                <th className="text-center w-16">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((tx) => (
+                <tr key={tx.id}>
+                  <td className="text-xs text-slate-500 whitespace-nowrap">{tx.date}</td>
+                  <td>
+                    <div className="font-semibold text-slate-900 text-xs">
+                      {tx.merchant || tx.description}
+                    </div>
+                    {tx.merchant && tx.description !== tx.merchant && (
+                      <div className="text-[11px] text-slate-400 truncate max-w-xs">{tx.description}</div>
+                    )}
+                  </td>
+                  <td>
+                    <span className="badge category">{tx.category || 'Other'}</span>
+                  </td>
+                  <td>
+                    <span className={`badge ${tx.payment_method === 'UPI' ? 'upi' : 'category'}`}>
+                      {tx.payment_method || 'Other'}
+                    </span>
+                  </td>
+                  <td
+                    className={`text-right font-bold text-xs whitespace-nowrap ${
+                      tx.type === 'Income' ? 'text-emerald-600' : 'text-slate-900'
+                    }`}
+                  >
+                    {tx.type === 'Income' ? '+' : '-'} {currency.format(tx.amount)}
+                  </td>
+                  <td className="text-center">
+                    <button
+                      onClick={() => handleDelete(tx.id)}
+                      className="text-slate-400 hover:text-rose-600 transition p-1"
+                      title="Delete transaction"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && !loading && (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                    No transactions match your search or filter criteria.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ADD TRANSACTION MODAL */}
+      {showAddModal && (
+        <div className="modal-backdrop">
+          <form className="modal-card" onSubmit={handleCreate}>
+            <div className="modal-header">
+              <h2>Add Transaction</h2>
+              <button type="button" onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="form-grid">
+              <div>
+                <label className="form-label">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={newTx.date}
+                  onChange={(e) => setNewTx({ ...newTx, date: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Type</label>
+                <select
+                  value={newTx.type}
+                  onChange={(e) => setNewTx({ ...newTx, type: e.target.value })}
+                  className="form-input"
+                >
+                  <option value="Expense">Expense</option>
+                  <option value="Income">Income</option>
+                </select>
+              </div>
+              <div className="form-full">
+                <label className="form-label">Description / Narration</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Swiggy Bangalore, Salary Credit"
+                  value={newTx.description}
+                  onChange={(e) => setNewTx({ ...newTx, description: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  placeholder="0.00"
+                  value={newTx.amount}
+                  onChange={(e) => setNewTx({ ...newTx, amount: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Category</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Food & Dining, Shopping"
+                  value={newTx.category}
+                  onChange={(e) => setNewTx({ ...newTx, category: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Merchant (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Swiggy, Amazon"
+                  value={newTx.merchant}
+                  onChange={(e) => setNewTx({ ...newTx, merchant: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Payment Method</label>
+                <select
+                  value={newTx.payment_method}
+                  onChange={(e) => setNewTx({ ...newTx, payment_method: e.target.value })}
+                  className="form-input"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="Debit/Credit Card">Debit/Credit Card</option>
+                  <option value="Net Banking">Net Banking</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setShowAddModal(false)} className="secondary-button text-xs">
+                Cancel
+              </button>
+              <button type="submit" className="primary-button text-xs">
+                Save Transaction
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* STATEMENT IMPORT MODAL */}
+      {showImportModal && (
+        <div className="modal-backdrop">
+          <div className="modal-card max-w-xl">
+            <div className="modal-header">
+              <div>
+                <h2>Import Bank Statement</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Supports CSV, Excel (.xlsx/.xls), and PDF bank statements (HDFC, SBI, ICICI, Axis).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowImportModal(false);
+                  setImportPreview(null);
+                  setUploadFile(null);
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {!importPreview && (
+              <div className="border-2 border-dashed border-slate-200 rounded-xl p-8 text-center bg-slate-50/50">
+                <FileSpreadsheet size={36} className="mx-auto text-slate-400 mb-3" />
+                <h4 className="text-sm font-semibold text-slate-800">Choose a statement file</h4>
+                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto mb-4">
+                  Select your bank statement export. FinSight will automatically parse dates, amounts, and UPI descriptions.
+                </p>
+                <label className="primary-button text-xs cursor-pointer inline-flex">
+                  <span>Browse File</span>
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls,.pdf"
+                    onChange={handleFileSelect}
+                    className="hidden"
+                    disabled={previewing}
+                  />
+                </label>
+                {previewing && <div className="text-xs text-indigo-600 mt-3 font-semibold">Parsing statement preview...</div>}
+              </div>
+            )}
+
+            {importPreview && (
+              <div className="space-y-4">
+                <div className="bg-slate-50 p-3 rounded-lg text-xs space-y-1">
+                  <div className="font-semibold text-slate-900">{importPreview.filename}</div>
+                  <div className="text-slate-600">
+                    Format: <span className="font-semibold">{importPreview.format}</span> · Found{' '}
+                    <span className="font-semibold text-emerald-600">{importPreview.valid_rows} valid transactions</span>
+                  </div>
+                </div>
+
+                <div className="border border-slate-200 rounded-lg max-h-48 overflow-y-auto">
+                  <table className="data-table text-xs">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Narration</th>
+                        <th>Category</th>
+                        <th className="text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {importPreview.preview_rows.map((row, i) => (
+                        <tr key={i}>
+                          <td className="text-slate-500 whitespace-nowrap">{row.date}</td>
+                          <td className="font-medium text-slate-800 truncate max-w-[180px]">{row.description}</td>
+                          <td>
+                            <span className="badge category text-[10px]">{row.category}</span>
+                          </td>
+                          <td className="text-right font-semibold">{currency.format(row.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportPreview(null);
+                      setUploadFile(null);
+                    }}
+                    className="secondary-button text-xs"
+                    disabled={importing}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmImport}
+                    disabled={importing || !importPreview.valid_rows}
+                    className="primary-button text-xs"
+                  >
+                    {importing ? 'Importing...' : `Confirm & Save ${importPreview.valid_rows} Transactions`}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BATCHES & ROLLBACK DRAWER */}
+      {showBatchesModal && (
+        <div className="modal-backdrop">
+          <div className="modal-card max-w-lg">
+            <div className="modal-header">
+              <div>
+                <h2>Statement Import History</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Review previously imported files or roll back an erroneous batch.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBatchesModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-3 max-h-80 overflow-y-auto">
+              {batches.map((b) => (
+                <div key={b.id} className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-semibold text-slate-900">{b.filename}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {b.inserted_records} imported · {b.duplicate_records} duplicates · {b.created_at?.split('T')[0]}
+                    </div>
+                  </div>
+                  <div>
+                    {b.status === 'rolled_back' ? (
+                      <span className="badge warning">Rolled Back</span>
+                    ) : (
+                      <button
+                        onClick={() => handleRollbackBatch(b.id)}
+                        className="danger-button"
+                        title="Rollback this batch"
+                      >
+                        <RotateCcw size={12} /> Rollback
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {batches.length === 0 && (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  No statement import batches recorded yet.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

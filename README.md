@@ -8,7 +8,7 @@ FinSight is a personal finance web app for recording income and expenses, import
 - Per-user income and expense transactions with search and category/type filters.
 - Dashboard totals, monthly trends, category spending, recent activity, and a financial health score.
 - Monthly budgets, insights, and CSV import/export.
-- CSV validation and cleanup for dates, currency symbols, missing fields, invalid rows, and duplicate or missing transaction IDs.
+- CSV validation and cleanup for dates, currency symbols, missing fields, invalid rows, and duplicate or missing transaction IDs. Imports append safely; re-imported rows with the same source IDs or normalized content are skipped.
 - SQLite for local development and MongoDB Atlas for the included Render production setup.
 
 ## Technology
@@ -41,6 +41,8 @@ FinSight is a personal finance web app for recording income and expenses, import
 ├── render.yaml                  # Render Web Service configuration
 └── vercel.json                  # Vercel frontend/API routing configuration
 ```
+
+See [docs/repository-audit-and-roadmap.md](docs/repository-audit-and-roadmap.md) for the verified architecture, current gaps, migration risks, and staged implementation roadmap.
 
 ## Run locally
 
@@ -100,6 +102,16 @@ From the repository root with the virtual environment active:
 python -m pytest -q
 ```
 
+### Database migrations
+
+The Alembic baseline safely creates the current relational schema for a new database or adopts existing SQLite/PostgreSQL tables without deleting unowned legacy rows. Set `DATABASE_URL` for the target database, then run:
+
+```powershell
+python -m alembic upgrade head
+```
+
+The app still runs its compatibility `create_all` setup on startup. Wire Alembic into the deployment migration phase before adding future schema revisions.
+
 ## Environment variables
 
 | Variable | Purpose | Local default / Render value |
@@ -143,6 +155,10 @@ All application endpoints use the `/api` prefix. Transaction, budget, dashboard,
 
 The FastAPI interactive docs are available at `/docs` when the API is running.
 
+### Billing status
+
+Plan prices are previews only. Paid checkout and subscription activation are disabled until Razorpay order creation, provider-side payment verification, and webhook handling are implemented and tested. Do not configure production payment credentials or treat displayed plans as purchasable.
+
 ## CSV format
 
 Required headers (case and surrounding whitespace are normalized):
@@ -155,7 +171,7 @@ date,description,amount,type
 
 Optional headers: `transaction_id`, `category`, `payment_method`, `merchant`, and `notes`. The importer accepts files up to 4 MB and 100,000 rows. It normalizes dates and currency symbols, removes rows with invalid dates or amounts, and normalizes invalid transaction types to `Expense`.
 
-**Import replaces the signed-in user's existing transactions with the rows in the uploaded file.** Download a backup first if you need to retain the current list. A sample file is available at [frontend/public/data/sample_transactions.csv](frontend/public/data/sample_transactions.csv) and is served as `/data/sample_transactions.csv` after deployment.
+**Imports append new verified transactions and skip duplicates based on transaction fingerprints, preserving your existing data.** A preview endpoint is provided before committing imports. A sample file is available at [frontend/public/data/sample_transactions.csv](frontend/public/data/sample_transactions.csv) and is served as `/data/sample_transactions.csv` after deployment.
 
 ## Deploy the full app on Render
 

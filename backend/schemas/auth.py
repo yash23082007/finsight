@@ -1,0 +1,22 @@
+from __future__ import annotations
+
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class AuthPayload(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=8, max_length=128)
+    name: Optional[str] = Field(default=None, min_length=2, max_length=80)
+
+
+class UserResponse(BaseModel):
+    id: int
+    email: str
+    name: str
+    tier: str = "free"
+    role: str = "user"
+
+
+class AuthResponse(BaseModel):
+    user: UserResponse

@@ -11,6 +11,9 @@ class InsightEngine:
 
         insights = []
         df_copy = df.copy()
+        # Percentages and anomaly thresholds are heuristic metrics. Keep the
+        # underlying dashboard totals on Decimal arithmetic instead.
+        df_copy['amount'] = pd.to_numeric(df_copy['amount'], errors='coerce').fillna(0.0)
         df_copy['date'] = pd.to_datetime(df_copy['date'], errors='coerce')
         df_copy = df_copy.dropna(subset=['date'])
         if df_copy.empty:
