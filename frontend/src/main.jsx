@@ -110,6 +110,8 @@ function App({ user, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
   const [insights, setInsights] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [alertsError, setAlertsError] = useState('');
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -136,6 +138,15 @@ function App({ user, onLogout }) {
   };
 
   useEffect(() => { loadTransactions(); }, []);
+
+  const loadAlerts = () => {
+    setAlertsError('');
+    api.get('/alerts')
+      .then(({ data }) => setAlerts(data))
+      .catch((error) => setAlertsError(formatApiError(error, 'Could not load notifications.')));
+  };
+
+  useEffect(() => { loadAlerts(); }, []);
 
   const addTransaction = (payload) => api.post('/transactions', payload).then(() => { setShowTransactionForm(false); loadTransactions(); }).catch((error) => { throw new Error(formatApiError(error, 'Could not save transaction.')); });
   const removeTransaction = (id) => {
@@ -210,6 +221,7 @@ function App({ user, onLogout }) {
   const userName = user?.name || 'User';
   const userInitials = (userName || 'U').slice(0, 2).toUpperCase();
   const userFirstName = userName.split(' ')[0] || 'there';
+  const unreadAlerts = alerts.filter((alert) => !alert.is_read);
 
   return (
     <div className="app-shell">
@@ -226,7 +238,7 @@ function App({ user, onLogout }) {
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation">{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div><div className="top-actions"><div className="notification-wrap"><button className="icon-button" aria-label="Notifications" onClick={() => setNotificationsOpen(!notificationsOpen)}><Bell size={19} /><i /></button>{notificationsOpen && <div className="popover"><strong>Notifications</strong><span>No new notifications</span></div>}</div><div className="top-avatar">{userInitials}</div></div></header>
+        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation">{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div><div className="top-actions"><div className="notification-wrap"><button className="icon-button" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ''}`} onClick={() => { const opening = !notificationsOpen; setNotificationsOpen(opening); if (opening) loadAlerts(); }}><Bell size={19} />{unreadAlerts.length > 0 && <i />}</button>{notificationsOpen && <div className="popover"><strong>Notifications{unreadAlerts.length > 0 ? ` (${unreadAlerts.length} unread)` : ''}</strong>{alertsError ? <span role="alert">{alertsError}</span> : alerts.length ? <>{alerts.slice(0, 3).map((alert) => <button key={alert.id} className="notification-preview" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}><b>{alert.title}</b><span>{alert.message}</span></button>)}<button className="text-button" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}>View all notifications</button></> : <span>No notifications yet.</span>}</div>}</div><div className="top-avatar">{userInitials}</div></div></header>
 
         <div className="content-wrap">
           <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Good morning, {userFirstName}<span className="accent">.</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your money.</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>

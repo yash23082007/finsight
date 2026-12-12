@@ -48,6 +48,10 @@ button { cursor: pointer; }
 .notification-wrap { position: relative; }
 .popover { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; display: grid; gap: 8px; min-width: 190px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); box-shadow: 0 10px 28px rgba(38, 53, 42, 0.12); color: var(--ink); font-size: 12px; }
 .popover span { color: var(--muted); }
+.notification-preview { display: grid; gap: 4px; padding: 8px; border: 0; border-radius: 6px; background: #f5f7f4; color: var(--ink); text-align: left; cursor: pointer; }
+.notification-preview:hover { background: #e9ede7; }
+.notification-preview b { font-size: 11px; }
+.notification-preview span { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .filter-popover { top: calc(100% + 6px); }
 .chat-container { display: flex; flex-direction: column; height: 580px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .chat-messages { display: flex; flex: 1; flex-direction: column; gap: 18px; overflow-y: auto; padding: 24px; }

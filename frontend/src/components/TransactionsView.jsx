@@ -3,7 +3,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Download,
-  Filter,
   Plus,
   RotateCcw,
   Search,
@@ -16,6 +15,10 @@ import {
 import api, { formatApiError } from '../api';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const todayInputDate = () => {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+};
 
 export default function TransactionsView({ onRefresh }) {
   const [transactions, setTransactions] = useState([]);
@@ -41,7 +44,7 @@ export default function TransactionsView({ onRefresh }) {
 
   // Add transaction form state
   const [newTx, setNewTx] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: todayInputDate(),
     description: '',
     amount: '',
     type: 'Expense',
@@ -53,6 +56,7 @@ export default function TransactionsView({ onRefresh }) {
 
   const loadData = () => {
     setLoading(true);
+    setError('');
     api.get('/transactions')
       .then((res) => {
         setTransactions(res.data);
@@ -81,9 +85,21 @@ export default function TransactionsView({ onRefresh }) {
   }, [transactions]);
 
   const filtered = useMemo(() => {
+    const now = new Date();
+    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (dateFilter === '30 days') cutoff.setDate(cutoff.getDate() - 29);
+    if (dateFilter === '90 days') cutoff.setDate(cutoff.getDate() - 89);
+    if (dateFilter === 'This year') cutoff.setMonth(0, 1);
+    const cutoffDate = dateFilter === 'All' ? '' : [
+      cutoff.getFullYear(),
+      String(cutoff.getMonth() + 1).padStart(2, '0'),
+      String(cutoff.getDate()).padStart(2, '0'),
+    ].join('-');
+
     return transactions.filter((tx) => {
       if (typeFilter !== 'All' && tx.type !== typeFilter) return false;
       if (categoryFilter !== 'All' && tx.category !== categoryFilter) return false;
+      if (cutoffDate && tx.date < cutoffDate) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         const text = `${tx.description} ${tx.merchant || ''} ${tx.category || ''} ${tx.notes || ''}`.toLowerCase();
@@ -91,7 +107,7 @@ export default function TransactionsView({ onRefresh }) {
       }
       return true;
     });
-  }, [transactions, typeFilter, categoryFilter, search]);
+  }, [transactions, typeFilter, categoryFilter, search, dateFilter]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -102,7 +118,7 @@ export default function TransactionsView({ onRefresh }) {
       });
       setShowAddModal(false);
       setNewTx({
-        date: new Date().toISOString().split('T')[0],
+        date: todayInputDate(),
         description: '',
         amount: '',
         type: 'Expense',
@@ -240,6 +256,17 @@ export default function TransactionsView({ onRefresh }) {
               </option>
             ))}
           </select>
+          <select
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className="text-xs py-2 px-3 bg-white border border-slate-200 rounded-lg text-slate-700 outline-none"
+            aria-label="Filter transactions by date"
+          >
+            <option value="All">All Dates</option>
+            <option value="30 days">Last 30 Days</option>
+            <option value="90 days">Last 90 Days</option>
+            <option value="This year">This Year</option>
+          </select>
         </div>
 
         <div className="flex items-center gap-2">
@@ -272,6 +299,12 @@ export default function TransactionsView({ onRefresh }) {
           </button>
         </div>
       )}
+      {error && (
+        <div className="form-error flex items-center justify-between gap-3" role="alert">
+          <span>{error}</span>
+          <button type="button" className="text-button" onClick={loadData}>Retry</button>
+        </div>
+      )}
 
       {/* Transactions Table Panel */}
       <div className="panel p-0 overflow-hidden">
@@ -288,6 +321,13 @@ export default function TransactionsView({ onRefresh }) {
               </tr>
             </thead>
             <tbody>
+              {loading && (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-500" role="status">
+                    Loading transactions...
+                  </td>
+                </tr>
+              )}
               {filtered.map((tx) => (
                 <tr key={tx.id}>
                   <td className="text-xs text-slate-500 whitespace-nowrap">{tx.date}</td>
