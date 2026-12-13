@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db, store
+from src.billing.catalog import list_plan_info
+from src.billing.entitlements import resolve_entitlements
 from backend.schemas.monetization import (
     PlanInfo,
     RazorpayOrderCreate,
@@ -13,49 +15,13 @@ from backend.schemas.monetization import (
     RazorpayPaymentVerify,
     SubscriptionResponse,
 )
-from src.database.models import Subscription, Transaction, User
+from src.database.models import Plan, Subscription, Transaction, User
 
 router = APIRouter(prefix="/api/monetization", tags=["monetization"])
 
-PLANS: dict[str, dict[str, Any]] = {
-    "free": {
-        "code": "free",
-        "name": "FinSight Free",
-        "price_inr_monthly": 0,
-        "price_inr_annual": 0,
-        "features": [
-            "Manual transaction logging",
-            "Dashboard and transaction history",
-            "Monthly category budgets",
-            "CSV, Excel, and text-based PDF statement imports",
-        ],
-        "limits": {"paid_features": "not available"},
-        "purchasable": True,
-    },
-    "pro": {
-        "code": "pro",
-        "name": "FinSight Pro",
-        "price_inr_monthly": 99,
-        "price_inr_annual": 799,
-        "features": ["Paid tier preview; unavailable until verified billing and server-side entitlements are implemented."],
-        "limits": {"paid_features": "not available"},
-        "purchasable": False,
-    },
-    "family": {
-        "code": "family",
-        "name": "FinSight Family",
-        "price_inr_monthly": 149,
-        "price_inr_annual": 1299,
-        "features": ["Family tier preview; unavailable until family accounts and verified billing are implemented."],
-        "limits": {"paid_features": "not available"},
-        "purchasable": False,
-    },
-}
-
-
 @router.get("/plans", response_model=list[PlanInfo])
-def get_plans() -> list[PlanInfo]:
-    return [PlanInfo(**plan) for plan in PLANS.values()]
+def get_plans(db: Session = Depends(get_db)) -> list[PlanInfo]:
+    return [PlanInfo(**plan) for plan in list_plan_info(db, store.mongo)]
 
 
 @router.get("/subscription", response_model=SubscriptionResponse)
@@ -64,44 +30,13 @@ def get_subscription(
     user: User = Depends(current_user),
 ) -> SubscriptionResponse:
     user_id = user["id"] if isinstance(user, dict) else user.id
-    if store.mongo:
-        return SubscriptionResponse(plan_code="free", status="active", tier="free", entitlements=["basic_dashboard"])
-
-    sub = db.query(Subscription).filter(Subscription.user_id == user_id).first()
-    is_active = bool(
-        sub
-        and sub.status == "active"
-        and (sub.current_period_end is None or sub.current_period_end > datetime.utcnow())
-    )
-    plan_code = sub.plan_code if is_active else "free"
-
-    entitlements = [
-        "basic_dashboard",
-        "transactions_crud",
-        "csv_import",
-    ]
-    if plan_code in ("pro", "family"):
-        entitlements.extend([
-            "ai_copilot",
-            "anomaly_detection",
-            "cashflow_forecasting",
-            "excel_pdf_import",
-            "what_if_simulator",
-            "premium_reports",
-            "batch_rollback",
-        ])
-    if plan_code == "family":
-        entitlements.append("family_household")
-
-    status = "active" if is_active or not sub else (
-        "expired" if sub.status == "active" else sub.status
-    )
+    access = resolve_entitlements(db, user_id, store.mongo)
     return SubscriptionResponse(
-        plan_code=plan_code,
-        status=status,
-        tier=plan_code,
-        current_period_end=sub.current_period_end if sub and is_active else None,
-        entitlements=entitlements,
+        plan_code=access["plan_code"],
+        status=access["status"],
+        tier=access["plan_code"],
+        current_period_end=access["current_period_end"],
+        entitlements=access["entitlements"],
     )
 
 
@@ -143,10 +78,18 @@ def get_admin_metrics(
 
     total_users = db.query(User).count()
     now = datetime.utcnow()
-    active_subscriptions = db.query(Subscription).filter(
+    active_subscriptions = db.query(Subscription).join(
+        Plan, Plan.code == Subscription.plan_code
+    ).filter(
         Subscription.status == "active",
-        (Subscription.current_period_end.is_(None)) | (Subscription.current_period_end > now),
+        Subscription.billing_verified.is_(True),
+        Subscription.verified_at.is_not(None),
+        Subscription.razorpay_subscription_id.is_not(None),
+        Subscription.current_period_end.is_not(None),
+        Subscription.current_period_end > now,
         Subscription.plan_code.in_(("pro", "family")),
+        Plan.enabled.is_(True),
+        Plan.purchasable.is_(True),
     ).all()
     pro_users = sum(sub.plan_code == "pro" for sub in active_subscriptions)
     family_users = sum(sub.plan_code == "family" for sub in active_subscriptions)

@@ -26,7 +26,7 @@ FinSight is an India-first personal finance application for recording transactio
 - Recurring-payment results are heuristic candidates, not verified subscriptions or bills.
 - Forecasting requires at least three recorded months. Results depend on the transactions provided and should not be treated as guaranteed predictions.
 - Multi-currency accounting is not implemented; the product is INR-oriented.
-- Paid plans are informational previews. Razorpay checkout, paid reports, family accounts, and subscription activation are not implemented.
+- Plan names, prices (stored in paise), feature descriptions, and entitlements come from the database-backed catalog. Paid plans remain previews: checkout, verified provider webhooks, paid reports, and family accounts are not implemented, and paid plans are not purchasable.
 - MongoDB-backed import batch history and rollback are not implemented. Some relational features are not available through the MongoDB path.
 - Docker and production observability are not configured.
 
@@ -191,7 +191,7 @@ Use `/docs` while the API is running for the interactive OpenAPI documentation.
 
 ## Database migrations
 
-The Alembic baseline supports fresh and existing SQLite/PostgreSQL schemas. Set `DATABASE_URL` to the intended SQL database, then run:
+The Alembic migrations support fresh and existing SQLite/PostgreSQL schemas. Revision 0003 adds the configurable plans catalog and provider-verification fields for subscriptions. Set `DATABASE_URL` to the intended SQL database, then run:
 
 ```powershell
 python -m alembic upgrade head
@@ -231,6 +231,7 @@ frontend/                React app, styles, assets, and sample statement
 src/analytics/           Financial summaries and heuristic analysis
 src/data/                Statement parsing, validation, and cleaning
 src/database/            SQLAlchemy models, MongoDB store, and repository
+src/billing/             Plan catalog and verified entitlement resolution
 alembic/                 SQL schema migrations
 tests/                   Backend, API, import, and migration tests
 docs/                    Repository audit and implementation roadmap

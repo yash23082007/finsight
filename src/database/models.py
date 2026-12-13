@@ -8,9 +8,12 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
+    JSON,
     Numeric,
     String,
     Text,
+    CheckConstraint,
 )
 from .connection import Base
 
@@ -96,7 +99,31 @@ class Subscription(Base):
     status = Column(String, default="active", nullable=False)  # active, past_due, canceled
     razorpay_subscription_id = Column(String, nullable=True)
     current_period_end = Column(DateTime, nullable=True)
+    billing_verified = Column(Boolean, default=False, nullable=False)
+    verified_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
+
+
+class Plan(Base):
+    __tablename__ = "plans"
+    __table_args__ = (
+        CheckConstraint("monthly_price_paise >= 0", name="ck_plans_monthly_price_nonnegative"),
+        CheckConstraint("annual_price_paise >= 0", name="ck_plans_annual_price_nonnegative"),
+        Index("ix_plans_enabled_sort_order", "enabled", "sort_order"),
+    )
+
+    code = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    monthly_price_paise = Column(Integer, nullable=False, default=0)
+    annual_price_paise = Column(Integer, nullable=False, default=0)
+    features = Column(JSON, nullable=False, default=list)
+    entitlements = Column(JSON, nullable=False, default=list)
+    limits = Column(JSON, nullable=False, default=dict)
+    enabled = Column(Boolean, nullable=False, default=True)
+    purchasable = Column(Boolean, nullable=False, default=False)
+    sort_order = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
 
 class Payment(Base):

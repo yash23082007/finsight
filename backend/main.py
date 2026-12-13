@@ -31,7 +31,8 @@ from backend.schemas.transactions import (
     TransactionResponse,
     TransactionUpdate,
 )
-from src.database.connection import init_db
+from src.billing.catalog import seed_plan_catalog
+from src.database.connection import SessionLocal, init_db
 
 # Re-exports for backwards compatibility with tests and existing imports
 __all__ = [
@@ -74,6 +75,12 @@ app.add_middleware(
 def initialize_database() -> None:
     if not store.using_mongo():
         init_db()
+    db = None if store.using_mongo() else SessionLocal()
+    try:
+        seed_plan_catalog(db, store.mongo)
+    finally:
+        if db is not None:
+            db.close()
 
 
 initialize_database()

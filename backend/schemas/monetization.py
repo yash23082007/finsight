@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class PlanInfo(BaseModel):
     code: str
     name: str
-    price_inr_monthly: int
-    price_inr_annual: int
+    price_inr_monthly: float
+    price_inr_annual: float
     features: list[str]
     limits: dict[str, int | str]
     purchasable: bool

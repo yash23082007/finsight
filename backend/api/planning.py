@@ -27,9 +27,9 @@ router = APIRouter(prefix="/api", tags=["planning"])
 def get_goals(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
-) -> list[SavingsGoal]:
+) -> list[SavingsGoal | dict[str, Any]]:
     if store.mongo:
-        return []
+        return store.mongo.list_goals(user["id"])
     return db.query(SavingsGoal).filter(SavingsGoal.user_id == user.id).order_by(SavingsGoal.created_at.desc()).all()
 
 
@@ -38,9 +38,9 @@ def create_goal(
     payload: GoalCreate,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
-) -> SavingsGoal:
+) -> SavingsGoal | dict[str, Any]:
     if store.mongo:
-        raise HTTPException(status_code=501, detail="Goals require relational storage")
+        return store.mongo.create_goal(user["id"], payload.model_dump())
     goal = SavingsGoal(
         user_id=user.id,
         title=payload.title,
@@ -62,9 +62,12 @@ def update_goal(
     payload: GoalUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
-) -> SavingsGoal:
+) -> SavingsGoal | dict[str, Any]:
     if store.mongo:
-        raise HTTPException(status_code=501, detail="Goals require relational storage")
+        goal = store.mongo.update_goal(goal_id, user["id"], payload.model_dump(exclude_unset=True))
+        if not goal:
+            raise HTTPException(status_code=404, detail="Savings goal not found")
+        return goal
     goal = db.query(SavingsGoal).filter(SavingsGoal.id == goal_id, SavingsGoal.user_id == user.id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Savings goal not found")
@@ -82,6 +85,8 @@ def delete_goal(
     user: User = Depends(current_user),
 ) -> None:
     if store.mongo:
+        if not store.mongo.delete_goal(goal_id, user["id"]):
+            raise HTTPException(status_code=404, detail="Savings goal not found")
         return
     goal = db.query(SavingsGoal).filter(SavingsGoal.id == goal_id, SavingsGoal.user_id == user.id).first()
     if not goal:
@@ -193,9 +198,10 @@ def simulate_what_if(
 def get_alerts(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
-) -> list[Alert]:
+) -> list[Alert | dict[str, Any]]:
     if store.mongo:
-        return []
+        evaluate_and_seed_alerts(db, user)
+        return store.mongo.list_alerts(user["id"], 15)
     # Ensure standard alerts are evaluated
     evaluate_and_seed_alerts(db, user)
     return db.query(Alert).filter(Alert.user_id == user.id).order_by(Alert.created_at.desc()).limit(15).all()
@@ -208,6 +214,7 @@ def mark_alert_read(
     user: User = Depends(current_user),
 ) -> None:
     if store.mongo:
+        store.mongo.mark_alert_read(alert_id, user["id"])
         return
     alert = db.query(Alert).filter(Alert.id == alert_id, Alert.user_id == user.id).first()
     if alert:
@@ -215,10 +222,41 @@ def mark_alert_read(
         db.commit()
 
 
-def evaluate_and_seed_alerts(db: Session, user: User) -> None:
+def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) -> None:
     """Evaluates user budgets and recent expenses to generate proactive smart alerts."""
     user_id = user["id"] if isinstance(user, dict) else user.id
     current_month = datetime.utcnow().strftime("%Y-%m")
+
+    if store.mongo:
+        for budget in store.mongo.list_budgets(user_id, current_month):
+            budget_amount = budget["amount"]
+            if budget_amount <= 0:
+                continue
+            total_spent = store.mongo.monthly_category_spending(
+                user_id,
+                budget["category"],
+                current_month,
+            )
+            utilization = total_spent / budget_amount
+            if utilization >= Decimal("0.85"):
+                percentage = int((utilization * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                severity = "critical" if utilization >= 1 else "warning"
+                store.mongo.create_alert_once(
+                    user_id,
+                    f"budget-threshold:{current_month}:{budget['category'].casefold()}",
+                    {
+                        "alert_type": "budget_threshold",
+                        "severity": severity,
+                        "title": f"Budget Alert: {budget['category']}",
+                        "message": (
+                            f"You have spent ₹{total_spent:,.2f} ({percentage}%) of your "
+                            f"₹{budget_amount:,.2f} {budget['category']} budget for {current_month}."
+                        ),
+                        "is_read": False,
+                        "created_at": datetime.utcnow(),
+                    },
+                )
+        return
 
     # 1. Budget threshold check
     budgets = db.query(Budget).filter(Budget.user_id == user_id, Budget.month_year == current_month).all()

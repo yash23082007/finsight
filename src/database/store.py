@@ -25,14 +25,18 @@ class MongoStore:
         self.users = self.database.users
         self.transactions = self.database.transactions
         self.budgets = self.database.budgets
+        self.goals = self.database.savings_goals
+        self.alerts = self.database.alerts
+        self.plans = self.database.plans
         self._indexes_ready = False
 
     @staticmethod
     def _encode_money(document: dict[str, Any]) -> dict[str, Any]:
         stored = dict(document)
-        amount = stored.get("amount")
-        if isinstance(amount, Decimal):
-            stored["amount"] = Decimal128(amount)
+        for field in ("amount", "target_amount", "current_amount"):
+            amount = stored.get(field)
+            if isinstance(amount, Decimal):
+                stored[field] = Decimal128(amount)
         return stored
 
     @staticmethod
@@ -40,11 +44,12 @@ class MongoStore:
         if document is None:
             return None
         result = {key: value for key, value in document.items() if key != "_id"}
-        amount = result.get("amount")
-        if isinstance(amount, Decimal128):
-            result["amount"] = amount.to_decimal()
-        elif amount is not None:
-            result["amount"] = Decimal(str(amount))
+        for field in ("amount", "target_amount", "current_amount"):
+            amount = result.get(field)
+            if isinstance(amount, Decimal128):
+                result[field] = amount.to_decimal()
+            elif amount is not None:
+                result[field] = Decimal(str(amount))
         return result
 
     def ping(self) -> None:
@@ -53,7 +58,30 @@ class MongoStore:
             self.users.create_index("email", unique=True)
             self.transactions.create_index([("user_id", 1), ("date", -1)])
             self.budgets.create_index([("user_id", 1), ("month_year", -1), ("category", 1)], unique=True)
+            self.goals.create_index([("user_id", 1), ("created_at", -1)])
+            self.alerts.create_index([("user_id", 1), ("created_at", -1)])
+            self.alerts.create_index(
+                [("user_id", 1), ("dedupe_key", 1)],
+                unique=True,
+                partialFilterExpression={"dedupe_key": {"$type": "string"}},
+            )
+            self.plans.create_index("code", unique=True)
             self._indexes_ready = True
+
+    def seed_plans(self, plans: tuple[dict[str, Any], ...]) -> None:
+        for plan in plans:
+            self.plans.update_one(
+                {"code": plan["code"]},
+                {"$setOnInsert": dict(plan)},
+                upsert=True,
+            )
+
+    def list_plans(self, enabled_only: bool = True) -> list[dict[str, Any]]:
+        query = {"enabled": True} if enabled_only else {}
+        return list(self.plans.find(query, {"_id": 0}).sort([("sort_order", 1), ("code", 1)]))
+
+    def get_plan(self, code: str) -> dict[str, Any] | None:
+        return self.plans.find_one({"code": code}, {"_id": 0})
 
     def _next_id(self, name: str) -> int:
         from pymongo import ReturnDocument
@@ -138,7 +166,11 @@ class MongoStore:
         existing = self.budgets.find_one({"user_id": user_id, "category": category, "month_year": month_year})
         document = existing or {"id": self._next_id("budgets"), "user_id": user_id, "category": category, "month_year": month_year}
         document["amount"] = amount
-        self.budgets.replace_one({"id": document["id"]}, self._encode_money(document), upsert=True)
+        self.budgets.replace_one(
+            {"id": document["id"], "user_id": user_id},
+            self._encode_money(document),
+            upsert=True,
+        )
         return self._decode_money(document)
 
     def update_budget(self, budget_id: int, user_id: int, values: dict[str, Any]) -> dict[str, Any] | None:
@@ -148,6 +180,89 @@ class MongoStore:
         budget.update(values)
         self.budgets.replace_one({"id": budget_id, "user_id": user_id}, self._encode_money(budget))
         return self._decode_money(budget)
+
+    def list_goals(self, user_id: int) -> list[dict[str, Any]]:
+        return [
+            self._decode_money(document)
+            for document in self.goals.find({"user_id": user_id}, {"_id": 0}).sort("created_at", -1)
+        ]
+
+    def create_goal(self, user_id: int, values: dict[str, Any]) -> dict[str, Any]:
+        document = {
+            "id": self._next_id("savings_goals"),
+            "user_id": user_id,
+            **values,
+            "target_date": values["target_date"].isoformat() if values.get("target_date") else None,
+            "status": "active",
+        }
+        self.goals.insert_one(self._encode_money(document))
+        return document
+
+    def update_goal(self, goal_id: int, user_id: int, values: dict[str, Any]) -> dict[str, Any] | None:
+        goal = self.goals.find_one({"id": goal_id, "user_id": user_id})
+        if not goal:
+            return None
+        goal.update(values)
+        if goal.get("target_date") is not None and isinstance(goal["target_date"], date):
+            goal["target_date"] = goal["target_date"].isoformat()
+        self.goals.replace_one({"id": goal_id, "user_id": user_id}, self._encode_money(goal))
+        return self._decode_money(goal)
+
+    def delete_goal(self, goal_id: int, user_id: int) -> bool:
+        return self.goals.delete_one({"id": goal_id, "user_id": user_id}).deleted_count == 1
+
+    def monthly_category_spending(self, user_id: int, category: str, month_year: str) -> Decimal:
+        year, month = (int(part) for part in month_year.split("-", 1))
+        next_month = date(year + (month // 12), month % 12 + 1, 1).isoformat()
+        start_month = f"{month_year}-01"
+        rows = self.transactions.find(
+            {
+                "user_id": user_id,
+                "type": "Expense",
+                "category": {"$regex": f"^{re.escape(category)}$", "$options": "i"},
+                "date": {"$gte": start_month, "$lt": next_month},
+            },
+            {"_id": 0, "amount": 1},
+        )
+        total = Decimal("0.00")
+        for row in rows:
+            decoded = self._decode_money(row)
+            if decoded and decoded.get("amount") is not None:
+                total += decoded["amount"]
+        return total
+
+    def create_alert_once(
+        self,
+        user_id: int,
+        dedupe_key: str,
+        alert: dict[str, Any],
+    ) -> bool:
+        from pymongo.errors import DuplicateKeyError
+
+        document = {
+            "id": self._next_id("alerts"),
+            "user_id": user_id,
+            "dedupe_key": dedupe_key,
+            **alert,
+        }
+        try:
+            self.alerts.insert_one(document)
+            return True
+        except DuplicateKeyError:
+            return False
+
+    def list_alerts(self, user_id: int, limit: int = 15) -> list[dict[str, Any]]:
+        return list(
+            self.alerts.find({"user_id": user_id}, {"_id": 0})
+            .sort("created_at", -1)
+            .limit(limit)
+        )
+
+    def mark_alert_read(self, alert_id: int, user_id: int) -> None:
+        self.alerts.update_one(
+            {"id": alert_id, "user_id": user_id},
+            {"$set": {"is_read": True}},
+        )
 
 
 class Store:

@@ -82,3 +82,17 @@ def init_db():
                 connection.exec_driver_sql("ALTER TABLE budgets ADD COLUMN user_id INTEGER")
             if "created_at" not in budget_cols:
                 connection.exec_driver_sql("ALTER TABLE budgets ADD COLUMN created_at DATETIME")
+
+            # Upgrade billing columns without changing existing subscription state.
+            if "subscriptions" in {
+                row[0] for row in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'")
+            }:
+                subscription_cols = {
+                    row[1] for row in connection.exec_driver_sql("PRAGMA table_info(subscriptions)")
+                }
+                if "billing_verified" not in subscription_cols:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE subscriptions ADD COLUMN billing_verified BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                if "verified_at" not in subscription_cols:
+                    connection.exec_driver_sql("ALTER TABLE subscriptions ADD COLUMN verified_at DATETIME")

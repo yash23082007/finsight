@@ -29,11 +29,17 @@ def test_baseline_migration_creates_current_schema(tmp_path):
         "subscriptions",
         "payments",
         "import_batches",
+        "plans",
         "alembic_version",
     }.issubset(set(inspector.get_table_names()))
     assert "user_id" in {column["name"] for column in inspector.get_columns("transactions")}
     assert "user_id" in {column["name"] for column in inspector.get_columns("budgets")}
     assert "tier" in {column["name"] for column in inspector.get_columns("users")}
+    assert {"billing_verified", "verified_at"}.issubset(
+        {column["name"] for column in inspector.get_columns("subscriptions")}
+    )
+    plan_columns = {column["name"] for column in inspector.get_columns("plans")}
+    assert {"monthly_price_paise", "annual_price_paise", "entitlements", "purchasable"}.issubset(plan_columns)
     engine.dispose()
 
 

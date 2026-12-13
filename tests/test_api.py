@@ -1,11 +1,13 @@
 import io
 import os
 import uuid
+from datetime import datetime, timedelta
 import pytest
 import pandas as pd
 from fastapi.testclient import TestClient
 from src.database.connection import SessionLocal
-from src.database.models import User
+from src.database.models import Plan, Subscription, User
+from src.billing.catalog import seed_plan_catalog
 
 # Ensure SQLite is used during test runs
 os.environ["MONGODB_URI"] = ""
@@ -239,14 +241,95 @@ def test_unverified_checkout_cannot_activate_a_paid_plan(client):
 
 
 def test_plan_catalog_marks_unavailable_tiers_as_not_purchasable(client):
-    response = client.get("/api/monetization/plans")
+    db = SessionLocal()
+    free, pro, family = (
+        db.query(Plan).filter(Plan.code == code).one()
+        for code in ("free", "pro", "family")
+    )
+    original = (free.purchasable, pro.purchasable, family.purchasable)
+    try:
+        free.purchasable, pro.purchasable, family.purchasable = True, False, False
+        db.commit()
+        response = client.get("/api/monetization/plans")
 
-    assert response.status_code == 200
-    plans = {plan["code"]: plan for plan in response.json()}
-    assert plans["free"]["purchasable"] is True
-    assert plans["pro"]["purchasable"] is False
-    assert plans["family"]["purchasable"] is False
-    assert "OCR" not in " ".join(plans["pro"]["features"])
+        assert response.status_code == 200
+        plans = {plan["code"]: plan for plan in response.json()}
+        assert plans["free"]["purchasable"] is True
+        assert plans["pro"]["purchasable"] is False
+        assert plans["family"]["purchasable"] is False
+        assert "OCR" not in " ".join(plans["pro"]["features"])
+    finally:
+        free.purchasable, pro.purchasable, family.purchasable = original
+        db.commit()
+        db.close()
+
+
+def test_plan_catalog_reads_database_prices_and_seeding_preserves_operator_changes(client):
+    db = SessionLocal()
+    plan = db.query(Plan).filter(Plan.code == "pro").one()
+    original_price = plan.monthly_price_paise
+    try:
+        plan.monthly_price_paise = 12345
+        db.commit()
+        seed_plan_catalog(db)
+        response = client.get("/api/monetization/plans")
+        pro = next(item for item in response.json() if item["code"] == "pro")
+        assert pro["price_inr_monthly"] == 123.45
+    finally:
+        plan.monthly_price_paise = original_price
+        db.commit()
+        db.close()
+
+
+def test_paid_entitlements_require_verified_current_and_available_subscription(client):
+    email = f"billing_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Billing User"})
+    db = SessionLocal()
+    plan = db.query(Plan).filter(Plan.code == "pro").one()
+    original_purchasable = plan.purchasable
+    original_entitlements = plan.entitlements
+    user = db.query(User).filter(User.email == email).one()
+    subscription = Subscription(
+        user_id=user.id,
+        plan_code="pro",
+        status="active",
+        razorpay_subscription_id="sub_test_only",
+        current_period_end=datetime.utcnow() + timedelta(days=30),
+    )
+    try:
+        plan.purchasable = False
+        plan.entitlements = ["verified_paid_feature"]
+        db.add(subscription)
+        db.commit()
+
+        unverified = client.get("/api/monetization/subscription").json()
+        assert unverified["plan_code"] == "free"
+        assert unverified["status"] == "pending"
+        assert "verified_paid_feature" not in unverified["entitlements"]
+
+        subscription.billing_verified = True
+        subscription.verified_at = datetime.utcnow()
+        db.commit()
+        unavailable = client.get("/api/monetization/subscription").json()
+        assert unavailable["plan_code"] == "free"
+
+        plan.purchasable = True
+        db.commit()
+        verified = client.get("/api/monetization/subscription").json()
+        assert verified["plan_code"] == "pro"
+        assert "verified_paid_feature" in verified["entitlements"]
+
+        subscription.current_period_end = None
+        db.commit()
+        expired = client.get("/api/monetization/subscription").json()
+        assert expired["plan_code"] == "free"
+        assert expired["status"] == "expired"
+    finally:
+        db.delete(subscription)
+        plan.purchasable = original_purchasable
+        plan.entitlements = original_entitlements
+        db.commit()
+        db.close()
 
 
 def test_admin_metrics_are_not_available_to_regular_users(client):
