@@ -132,3 +132,70 @@ button { cursor: pointer; }
   .content-wrap { max-width: none; padding: 0; }
   .panel { box-shadow: none; break-inside: avoid; }
 }
+
+/* ---- Restored component styles (regression fix) ---- */
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.badge.upi { background: rgba(99, 102, 241, 0.1); color: #4f46e5; border: 1px solid rgba(99, 102, 241, 0.2); }
+.badge.income { background: rgba(16, 185, 129, 0.1); color: #059669; }
+.badge.expense { background: rgba(244, 63, 94, 0.1); color: #e11d48; }
+.badge.category { background: #f1f4f0; color: var(--muted); }
+.badge.warning { background: rgba(245, 158, 11, 0.12); color: #b45309; }
+
+.modal-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(35, 49, 42, 0.5); backdrop-filter: blur(4px); }
+.modal-card { width: min(100%, 560px); max-height: 90vh; overflow-y: auto; padding: 28px; border-radius: 14px; background: var(--paper); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2); border: 1px solid var(--line); }
+.modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.modal-header h2 { margin: 0; font-family: 'Manrope'; font-size: 18px; font-weight: 700; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-full { grid-column: span 2; }
+.form-input, .auth-form input, .form-grid input, .form-grid select, .form-grid textarea {
+  width: 100%; padding: 10px 13px; border: 1px solid var(--line); border-radius: 8px;
+  outline: 0; background: var(--paper); color: var(--ink); font-size: 13px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.form-input:focus, .auth-form input:focus, .form-grid input:focus, .form-grid select:focus, .form-grid textarea:focus {
+  border-color: var(--teal); box-shadow: 0 0 0 3px rgba(47, 111, 104, .12);
+}
+.form-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+@media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } .form-full { grid-column: span 1; } }
+
+.data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.data-table th { padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+.data-table td { padding: 14px; border-bottom: 1px solid var(--line); color: var(--ink); vertical-align: middle; }
+.data-table tbody tr { transition: background .15s ease; }
+.data-table tbody tr:hover td { background: #f7f9f6; }
+
+/* ---- Motion layer ---- */
+@keyframes fs-fade-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes fs-pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fs-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.content-wrap > * { animation: fs-fade-up .45s cubic-bezier(.22,.8,.36,1) both; }
+.content-wrap > *:nth-child(2) { animation-delay: .05s; }
+.content-wrap > *:nth-child(3) { animation-delay: .1s; }
+.content-wrap > *:nth-child(4) { animation-delay: .15s; }
+.content-wrap > *:nth-child(5) { animation-delay: .2s; }
+.content-wrap > *:nth-child(n+6) { animation-delay: .25s; }
+
+.modal-backdrop { animation: fs-fade .18s ease both; }
+.modal-card { animation: fs-pop .24s cubic-bezier(.22,.8,.36,1) both; }
+.empty-state, .empty-hero { animation: fs-pop .35s cubic-bezier(.22,.8,.36,1) both; }
+.badge { animation: fs-fade .25s ease both; }
+
+.panel, .metric-card { transition: box-shadow .25s ease, transform .25s ease; }
+.panel:hover { box-shadow: 0 6px 20px rgba(35, 49, 42, .05); }
+.metric-card:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(35, 49, 42, .08); }
+
+.primary-button, .secondary-button, .danger-button, .chip-btn, .checklist-step, .nav-item {
+  transition: transform .15s ease, box-shadow .2s ease, background .15s ease, color .15s ease, border-color .15s ease;
+}
+.primary-button:active, .secondary-button:active, .danger-button:active, .chip-btn:active {
+  transform: scale(.96);
+}
+.primary-button:hover { box-shadow: 0 8px 18px rgba(217, 93, 57, .28); }
+.secondary-button:hover { box-shadow: 0 6px 16px rgba(35, 49, 42, .08); }
+
+@media (prefers-reduced-motion: reduce) {
+  .content-wrap > *, .modal-backdrop, .modal-card, .empty-state, .empty-hero, .badge { animation: none !important; }
+}
