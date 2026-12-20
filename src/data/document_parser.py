@@ -90,12 +90,14 @@ class MerchantNormalizer:
         matched_merchant = ""
         matched_category = "Other"
         matched_subcategory = "General"
+        known_match = False
 
         for keyword, (merchant_name, category, subcategory) in KNOWN_MERCHANTS.items():
             if keyword in lower_text:
                 matched_merchant = merchant_name
                 matched_category = category
                 matched_subcategory = subcategory
+                known_match = True
                 break
 
         # If no merchant matched, attempt clean fallback from description
@@ -135,6 +137,7 @@ class MerchantNormalizer:
             "subcategory": matched_subcategory,
             "payment_method": payment_method,
             "vpa": upi_info["vpa"],
+            "known_merchant": known_match,
         }
 
 

@@ -564,7 +564,7 @@ def test_import_preview_reports_bad_rows_and_uses_merchant_rules_for_blank_field
     transaction = client.get("/api/transactions").json()[0]
     assert transaction["merchant"] == "Swiggy"
     assert transaction["category"] == "Food & Dining"
-    assert transaction["categorization_confidence"] is None
+    assert transaction["categorization_confidence"] == 0.9
 
 
 def test_import_preview_shows_bounded_errors_when_every_row_is_invalid(client):
@@ -631,7 +631,7 @@ def test_csv_import_export(client):
     # Check transactions imported
     txs = client.get("/api/transactions")
     assert len(txs.json()) == 2
-    assert all(transaction["categorization_confidence"] is None for transaction in txs.json())
+    assert all(transaction["categorization_confidence"] == 1.0 for transaction in txs.json())
 
     # Re-importing the same statement is idempotent and preserves existing rows.
     repeated = client.post(

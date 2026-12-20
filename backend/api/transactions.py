@@ -38,6 +38,16 @@ def _has_optional_value(value: Any, unavailable: set[str] | None = None) -> bool
     return normalized not in {"", "unknown", "nan", "none", *(unavailable or set())}
 
 
+def _categorization_confidence(norm: dict[str, Any], user_supplied: bool) -> float:
+    if user_supplied:
+        return 1.0
+    if norm.get("known_merchant"):
+        return 0.9
+    if norm.get("merchant"):
+        return 0.5
+    return 0.3
+
+
 def _credit_debit_totals(cleaned: pd.DataFrame) -> tuple[str, str]:
     credits = Decimal("0")
     debits = Decimal("0")
@@ -96,7 +106,8 @@ def load_dataframe(
 
         # Merge user category if user explicitly supplied it in CSV and it's not 'Other'
         final_category = row.get("category", "")
-        if not _has_optional_value(final_category, {"other"}):
+        user_supplied_category = _has_optional_value(final_category, {"other"})
+        if not user_supplied_category:
             final_category = norm["category"]
         else:
             final_category = str(final_category).strip()
@@ -146,7 +157,7 @@ def load_dataframe(
             notes=str(row.get("notes", "")),
             source_document=source_filename,
             import_batch_id=batch_id,
-            categorization_confidence=None,
+            categorization_confidence=_categorization_confidence(norm, user_supplied_category),
             user_id=user_id,
         )
         if store.mongo:
@@ -274,7 +285,9 @@ def create_transaction(
 ) -> Transaction:
     norm = MerchantNormalizer.normalize(payload.description)
     merchant = payload.merchant or norm["merchant"]
-    category = payload.category if payload.category != "Other" else norm["category"]
+    user_supplied_category = payload.category != "Other"
+    category = payload.category if user_supplied_category else norm["category"]
+    confidence = _categorization_confidence(norm, user_supplied_category)
 
     if store.mongo:
         return store.mongo.save_transaction(
@@ -284,6 +297,7 @@ def create_transaction(
                 **payload.model_dump(),
                 "merchant": merchant,
                 "category": category,
+                "categorization_confidence": confidence,
                 "date": payload.date.isoformat(),
             }
         )
@@ -293,6 +307,7 @@ def create_transaction(
         normalized_description=norm["normalized_description"],
         subcategory=norm["subcategory"],
         vpa=norm["vpa"],
+        categorization_confidence=confidence,
         **payload.model_dump(),
     )
     if not transaction.merchant and merchant:
@@ -309,18 +324,21 @@ def update_transaction(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Transaction:
+    updates = payload.model_dump(exclude_unset=True)
+    if "category" in updates:
+        updates["categorization_confidence"] = 1.0
     if store.mongo:
         transaction = store.mongo.get_transaction(transaction_id, user["id"])
         if not transaction:
             raise HTTPException(status_code=404, detail="Transaction not found")
-        transaction.update(payload.model_dump(exclude_unset=True))
+        transaction.update(updates)
         if isinstance(transaction.get("date"), date):
             transaction["date"] = transaction["date"].isoformat()
         return store.mongo.save_transaction(transaction)
     transaction = db.query(Transaction).filter(Transaction.id == transaction_id, Transaction.user_id == user.id).first()
     if not transaction:
         raise HTTPException(status_code=404, detail="Transaction not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field, value in updates.items():
         setattr(transaction, field, value)
     db.commit()
     db.refresh(transaction)

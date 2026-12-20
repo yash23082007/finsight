@@ -12,6 +12,7 @@ import {
   X,
   FileSpreadsheet,
   CheckCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
@@ -397,6 +398,14 @@ export default function TransactionsView({ onRefresh }) {
                   </td>
                   <td>
                     <span className="badge category">{tx.category || 'Other'}</span>
+                    {tx.categorization_confidence != null && tx.categorization_confidence < 0.7 && (
+                      <span
+                        className="flex items-center gap-0.5 text-[10px] text-amber-600 mt-0.5"
+                        title="Auto-categorized with low confidence — use edit to correct"
+                      >
+                        <AlertTriangle size={10} /> review
+                      </span>
+                    )}
                   </td>
                   <td>
                     <span className={`badge ${tx.payment_method === 'UPI' ? 'upi' : 'category'}`}>
