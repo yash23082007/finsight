@@ -10,7 +10,7 @@ FinSight is entering a busy category. Indian products already offer combinations
 
 Therefore, **“AI copilot,” “expense tracker,” “budgeting,” or “financial dashboard” alone is not a defensible differentiator.** FinSight should test a narrower promise:
 
-> **An India-first personal finance copilot that explains bank and UPI activity, helps users plan from salary to salary, and shows the evidence behind every insight.**
+> **An AI-powered personal finance copilot that explains bank and UPI activity, helps users plan from salary to salary, and shows the evidence behind every insight.**
 
 Potential differentiation is the combination of:
 
