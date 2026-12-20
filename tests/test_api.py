@@ -926,3 +926,30 @@ def test_anomaly_dismissal(client):
     client.post("/api/analytics/anomalies/dismissal", json={"transaction_id": created_ids[3], "dismissed": False})
     anomalies = client.get("/api/analytics/anomalies").json()
     assert any(a["id"] == created_ids[3] for a in anomalies)
+
+
+def test_transaction_split_and_restore(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Split User"})
+    created = client.post("/api/transactions", json={
+        "date": "2025-03-10", "description": "Big Bazaar Shopping", "amount": 2000,
+        "type": "Expense", "category": "Shopping",
+    })
+    tx_id = created.json()["id"]
+
+    bad = client.post(f"/api/transactions/{tx_id}/split", json={"parts": [
+        {"category": "Groceries", "amount": 800}, {"category": "Household", "amount": 800},
+    ]})
+    assert bad.status_code == 422
+
+    ok = client.post(f"/api/transactions/{tx_id}/split", json={"parts": [
+        {"category": "Groceries", "amount": 1200}, {"category": "Household", "amount": 800},
+    ]})
+    assert ok.status_code == 200
+    assert len(ok.json()) == 2
+    assert {p["category"] for p in ok.json()} == {"Groceries", "Household"}
+
+    deleted = client.get("/api/transactions/deleted")
+    assert any(item["id"] == tx_id for item in deleted.json())
+    restored = client.post(f"/api/transactions/{tx_id}/restore")
+    assert restored.status_code == 200

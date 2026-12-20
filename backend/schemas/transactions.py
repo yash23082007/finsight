@@ -45,3 +45,13 @@ class TransactionResponse(TransactionBase):
     @field_serializer("amount")
     def serialize_amount(self, amount: Decimal) -> float:
         return float(amount)
+
+
+class TransactionSplitPart(BaseModel):
+    category: str = Field(min_length=1, max_length=100)
+    amount: Decimal = Field(gt=0)
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class TransactionSplitRequest(BaseModel):
+    parts: list[TransactionSplitPart] = Field(min_length=2, max_length=10)

@@ -18,6 +18,7 @@ from backend.core.deps import current_user, get_db, store
 from backend.schemas.transactions import (
     TransactionCreate,
     TransactionResponse,
+    TransactionSplitRequest,
     TransactionUpdate,
 )
 from backend.services.data_service import dataframe_for
@@ -426,6 +427,88 @@ def restore_transaction(
     db.commit()
     db.refresh(restored)
     return restored
+
+
+@router.post("/transactions/{transaction_id}/split", response_model=list[TransactionResponse])
+def split_transaction(
+    transaction_id: str,
+    payload: TransactionSplitRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    """Replace one transaction with category-split parts.
+
+    The parts must sum exactly to the original amount. The original is moved
+    to the deleted-transaction stash, so the split can be undone by restoring it
+    and removing the parts manually if needed.
+    """
+    user_id = user["id"] if isinstance(user, dict) else user.id
+
+    if store.mongo:
+        original = store.mongo.get_transaction(transaction_id, user_id)
+        if not original:
+            raise HTTPException(status_code=404, detail="Transaction not found")
+        original_amount = Decimal(str(original.get("amount", "0")))
+        parts_sum = sum((part.amount for part in payload.parts), Decimal("0"))
+        if abs(parts_sum - original_amount) > Decimal("0.01"):
+            raise HTTPException(status_code=422, detail=f"Split amounts must add up to the transaction amount (₹{original_amount})")
+        documents = []
+        for part in payload.parts:
+            documents.append({
+                "id": str(uuid.uuid4()),
+                "user_id": user_id,
+                "date": original.get("date"),
+                "description": original.get("description"),
+                "amount": float(part.amount),
+                "type": original.get("type", "Expense"),
+                "category": part.category.strip(),
+                "payment_method": original.get("payment_method"),
+                "merchant": original.get("merchant"),
+                "notes": part.notes or original.get("notes"),
+            })
+        store.mongo.append_transactions(user_id, documents)
+        store.mongo.stash_deleted_transaction(user_id, original)
+        store.mongo.delete_transaction(transaction_id, user_id)
+        return documents
+
+    transaction = db.query(Transaction).filter(Transaction.id == transaction_id, Transaction.user_id == user_id).first()
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    original_amount = Decimal(str(transaction.amount))
+    parts_sum = sum((part.amount for part in payload.parts), Decimal("0"))
+    if abs(parts_sum - original_amount) > Decimal("0.01"):
+        raise HTTPException(status_code=422, detail=f"Split amounts must add up to the transaction amount (₹{original_amount})")
+    original_fields = {
+        "date": transaction.date,
+        "description": transaction.description,
+        "type": transaction.type,
+        "payment_method": transaction.payment_method,
+        "merchant": transaction.merchant,
+        "notes": transaction.notes,
+    }
+    _stash_deleted(db, user_id, transaction)
+    db.delete(transaction)
+    db.commit()
+    created = []
+    for part in payload.parts:
+        row = Transaction(
+            id=str(uuid.uuid4()),
+            user_id=user_id,
+            date=original_fields["date"],
+            description=original_fields["description"],
+            amount=part.amount,
+            type=original_fields["type"],
+            category=part.category.strip(),
+            payment_method=original_fields["payment_method"],
+            merchant=original_fields["merchant"],
+            notes=part.notes or original_fields["notes"],
+        )
+        db.add(row)
+        created.append(row)
+    db.commit()
+    for row in created:
+        db.refresh(row)
+    return created
 
 
 SAMPLE_STATEMENT_CSV = """date,description,amount,type,category,merchant,payment_method,notes

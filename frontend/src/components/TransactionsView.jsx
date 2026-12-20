@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   CheckCircle,
   AlertTriangle,
+  Scissors,
 } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
@@ -37,6 +38,9 @@ export default function TransactionsView({ onRefresh }) {
   const [editForm, setEditForm] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [lastDeleted, setLastDeleted] = useState(null);
+  const [splitTx, setSplitTx] = useState(null);
+  const [splitParts, setSplitParts] = useState([]);
+  const [savingSplit, setSavingSplit] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBatchesModal, setShowBatchesModal] = useState(false);
   const [batches, setBatches] = useState([]);
@@ -189,6 +193,38 @@ export default function TransactionsView({ onRefresh }) {
       if (onRefresh) onRefresh();
     } catch (err) {
       alert(formatApiError(err, 'Could not delete transaction'));
+    }
+  };
+
+  const openSplit = (tx) => {
+    setSplitTx(tx);
+    setSplitParts([
+      { category: tx.category || '', amount: '', notes: '' },
+      { category: '', amount: '', notes: '' },
+    ]);
+  };
+
+  const splitTotal = splitParts.reduce((sum, part) => sum + (Number(part.amount) || 0), 0);
+  const splitTarget = splitTx ? Number(splitTx.amount) : 0;
+
+  const handleSplit = async (e) => {
+    e.preventDefault();
+    if (!splitTx) return;
+    setSavingSplit(true);
+    try {
+      await api.post(`/transactions/${splitTx.id}/split`, {
+        parts: splitParts
+          .filter((part) => part.category.trim() && Number(part.amount) > 0)
+          .map((part) => ({ category: part.category.trim(), amount: Number(part.amount), notes: part.notes || null })),
+      });
+      setSplitTx(null);
+      setSplitParts([]);
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Could not split transaction'));
+    } finally {
+      setSavingSplit(false);
     }
   };
 
@@ -453,6 +489,13 @@ export default function TransactionsView({ onRefresh }) {
                       <Pencil size={15} />
                     </button>
                     <button
+                      onClick={() => openSplit(tx)}
+                      className="text-slate-400 hover:text-violet-600 transition p-1"
+                      title="Split transaction"
+                    >
+                      <Scissors size={15} />
+                    </button>
+                    <button
                       onClick={() => handleDelete(tx.id)}
                       className="text-slate-400 hover:text-rose-600 transition p-1"
                       title="Delete transaction"
@@ -475,6 +518,75 @@ export default function TransactionsView({ onRefresh }) {
       </div>
 
       {/* ADD TRANSACTION MODAL */}
+      {splitTx && (
+        <div className="modal-backdrop">
+          <form className="modal-card" onSubmit={handleSplit}>
+            <div className="modal-header">
+              <h2>Split Transaction</h2>
+              <button type="button" onClick={() => setSplitTx(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 mb-3">
+              Split <strong>{splitTx.description}</strong> (₹{currency.format(splitTx.amount)}) across categories.
+              Parts must add up to the full amount.
+            </p>
+            <div className="space-y-3">
+              {splitParts.map((part, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-end">
+                  <div className="col-span-5">
+                    <label className="form-label">Category</label>
+                    <input
+                      type="text"
+                      required={idx === 0}
+                      placeholder="e.g. Groceries"
+                      value={part.category}
+                      onChange={(e) => setSplitParts(splitParts.map((p, i) => i === idx ? { ...p, category: e.target.value } : p))}
+                      className="form-input text-xs"
+                    />
+                  </div>
+                  <div className="col-span-4">
+                    <label className="form-label">Amount (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required={idx === 0}
+                      placeholder="0.00"
+                      value={part.amount}
+                      onChange={(e) => setSplitParts(splitParts.map((p, i) => i === idx ? { ...p, amount: e.target.value } : p))}
+                      className="form-input text-xs"
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    {splitParts.length > 2 ? (
+                      <button type="button" onClick={() => setSplitParts(splitParts.filter((_, i) => i !== idx))} className="secondary-button text-xs w-full">
+                        Remove
+                      </button>
+                    ) : <span />}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between mt-3">
+              <button type="button" onClick={() => setSplitParts([...splitParts, { category: '', amount: '', notes: '' }])} className="text-button text-xs">
+                + Add part
+              </button>
+              <span className={`text-xs font-semibold ${Math.abs(splitTotal - splitTarget) < 0.01 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                ₹{splitTotal.toLocaleString('en-IN')} / ₹{splitTarget.toLocaleString('en-IN')}
+              </span>
+            </div>
+            <button
+              type="submit"
+              disabled={savingSplit || splitParts.filter((p) => p.category.trim() && Number(p.amount) > 0).length < 2 || Math.abs(splitTotal - splitTarget) >= 0.01}
+              className="primary-button text-xs w-full mt-4"
+            >
+              {savingSplit ? 'Splitting...' : 'Split transaction'}
+            </button>
+          </form>
+        </div>
+      )}
+
       {showAddModal && (
         <div className="modal-backdrop">
           <form className="modal-card" onSubmit={handleCreate}>
