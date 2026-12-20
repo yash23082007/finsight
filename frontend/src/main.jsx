@@ -15,7 +15,7 @@ import NotificationsView from './components/NotificationsView';
 import ReportsView from './components/ReportsView';
 import SettingsView from './components/SettingsView';
 import SubscriptionView from './components/SubscriptionView';
-import { ToastProvider } from './components/Toast';
+import { ToastProvider, useToast } from './components/Toast';
 import TransactionsView from './components/TransactionsView';
 import {
   ArrowDownRight,
@@ -65,6 +65,7 @@ const formatSafeDate = (dateVal, options) => {
 };
 
 function Root() {
+  const toast = useToast();
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [authError, setAuthError] = useState(false);
@@ -86,7 +87,7 @@ function Root() {
       await api.post('/auth/logout');
       setUser(null);
     } catch (error) {
-      window.alert(formatApiError(error, 'Could not sign out. Please try again.'));
+      toast.error(formatApiError(error, 'Could not sign out. Please try again.'));
     }
   };
   return <App user={user} onLogout={logout} />;
@@ -333,7 +334,8 @@ function App({ user, onLogout }) {
             </div>
           )}
 
-          {loading ? <div className="loading-state">Loading your financial picture...</div> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={() => window.location.reload()}>Retry</button></div> : activeView === 'Overview' ? (transactions.length === 0 && !demoMode ? <OverviewEmptyState onAdd={() => setShowTransactionForm(true)} onImport={() => navigate('/import-data')} onDemo={() => setDemoMode(true)} /> : <>
+          <div key={activeView} className="view-swap">
+          {loading ? <LoadingSkeleton /> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={() => window.location.reload()}>Retry</button></div> : activeView === 'Overview' ? (transactions.length === 0 && !demoMode ? <OverviewEmptyState onAdd={() => setShowTransactionForm(true)} onImport={() => navigate('/import-data')} onDemo={() => setDemoMode(true)} /> : <>
             <MoneyBriefing transactions={sourceTransactions} />
             <section className="metric-grid" aria-label="Financial summary">
               <MetricCard label="Net savings" value={metrics.savings} detail="for selected period" icon={Wallet} tone="dark" />
@@ -346,6 +348,7 @@ function App({ user, onLogout }) {
 
             <section className="bottom-grid"><div className="panel transactions-panel"><PanelHeading title="Recent transactions" subtitle="Your latest activity" action={<button className="text-button" onClick={() => navigate('/transactions')}>See all <ArrowUpRight size={14} /></button>} /><div className="transaction-list">{recentTransactions.map((transaction) => <div className="transaction-row" key={transaction.id}><div className={`transaction-icon ${transaction.type.toLowerCase()}`}>{transaction.type === 'Income' ? <ArrowDownRight size={17} /> : <ArrowUpRight size={17} />}</div><div className="transaction-main"><strong>{transaction.merchant || transaction.description}</strong><span>{transaction.category} · {formatSafeDate(transaction.date, { day: 'numeric', month: 'short' })}</span></div><strong className={transaction.type === 'Income' ? 'income-text' : ''}>{transaction.type === 'Income' ? '+' : '-'}{currency.format(transaction.amount)}</strong></div>)}</div></div><div className="panel insight-panel"><div className="insight-orbit"><Sparkles size={20} /></div><p className="kicker">Based on your transactions</p><h2>{insights[0]?.title || "Your financial insights"}</h2><p>{insights[0]?.description || "Add transactions to see patterns from your financial activity."}</p><button className="secondary-button" onClick={() => navigate('/insights')}>Explore insights <ArrowUpRight size={15} /></button></div></section>
           </>) : <FeaturePage view={activeView} transactions={filteredTransactions} allTransactions={transactions} user={user} onAdd={() => setShowTransactionForm(true)} onDelete={removeTransaction} onRefresh={loadTransactions} onLogout={onLogout} />}
+          </div>
           {activeView === 'Overview' && !demoMode && transactions.length <= 5 && (
             <ActivationChecklist hasTransactions={transactions.length > 0} />
           )}
@@ -376,7 +379,48 @@ function OverviewEmptyState({ onAdd, onImport, onDemo }) {
   );
 }
 
-function MetricCard({ label, value, detail, icon: Icon, tone }) { return <div className={`metric-card ${tone}`}><div className="metric-icon"><Icon size={18} /></div><span className="metric-label">{label}</span><strong className="metric-value">{currency.format(value)}</strong><span className="metric-detail">{detail}</span></div>; }
+function LoadingSkeleton() {
+  return (
+    <div className="loading-state" role="status" aria-label="Loading your financial picture">
+      <div className="skeleton-wrap">
+        <div className="skeleton-grid">
+          {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton-card" />)}
+        </div>
+        <div className="skeleton-grid" style={{ gridTemplateColumns: '1.38fr 1fr' }}>
+          <div className="skeleton-panel" />
+          <div className="skeleton-panel" />
+        </div>
+        <p className="loading-state-text" style={{ textAlign: 'center', color: '#9aa39b', fontSize: 12 }}>Loading your financial picture...</p>
+      </div>
+    </div>
+  );
+}
+
+function AnimatedNumber({ value, format }) {
+  const [display, setDisplay] = useState(0);
+  const prev = useRef(0);
+  useEffect(() => {
+    const from = prev.current;
+    const to = Number(value) || 0;
+    prev.current = to;
+    if (from === to) { setDisplay(to); return undefined; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setDisplay(to); return undefined; }
+    const start = performance.now();
+    const duration = 700;
+    let raf;
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(from + (to - from) * eased);
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{format(display)}</>;
+}
+
+function MetricCard({ label, value, detail, icon: Icon, tone }) { return <div className={`metric-card ${tone}`}><div className="metric-icon"><Icon size={18} /></div><span className="metric-label">{label}</span><strong className="metric-value"><AnimatedNumber value={value} format={(n) => currency.format(n)} /></strong><span className="metric-detail">{detail}</span></div>; }
 function PanelHeading({ title, subtitle, action }) { return <div className="panel-heading"><div><h2>{title}</h2><p>{subtitle}</p></div>{action}</div>; }
 
 function viewFromPath(pathname) {
@@ -423,6 +467,7 @@ function FeaturePage(props) {
 }
 
 function LegacyFeaturePage({ view, transactions, allTransactions, user, onAdd, onDelete, onRefresh, onLogout }) {
+  const toast = useToast();
   const [insights, setInsights] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [error, setError] = useState('');
@@ -515,7 +560,7 @@ function LegacyFeaturePage({ view, transactions, allTransactions, user, onAdd, o
     )}
     {view === 'Insights' && <div className="panel"><PanelHeading title="Insights from your data" subtitle="Calculated from your transaction history" />{insights.map((item, i) => <div className="feature-bar" key={`${item.title}-${i}`}><div><span>{item.title}</span><strong>{item.metric || ''}</strong></div><p>{item.description}</p></div>)}{!insights.length && <p className="empty-state">Add transactions to generate insights.</p>}</div>}
     {view === 'Budget' && <><form className="panel budget-form" onSubmit={saveBudget}><PanelHeading title="Monthly budgets" subtitle="Set a spending limit for each category" /><div className="form-grid"><input required placeholder="Category" value={budget.category} onChange={(e) => setBudget({ ...budget, category: e.target.value })} /><input required type="number" min="0.01" step="0.01" placeholder="Amount" value={budget.amount} onChange={(e) => setBudget({ ...budget, amount: e.target.value })} /><input required type="month" value={budget.month_year} onChange={(e) => setBudget({ ...budget, month_year: e.target.value })} /></div><button className="primary-button">Save budget</button></form><div className="panel">{budgets.map((item) => { const spent = allTransactions.filter((row) => row.type === 'Expense' && (row.category || '').toLowerCase() === (item.category || '').toLowerCase() && localMonthKey(row.date instanceof Date ? row.date : new Date(row.date)) === item.month_year).reduce((sum, row) => sum + row.amount, 0); return <div className="feature-bar" key={item.id}><div><span>{item.category} &middot; {item.month_year}</span><strong>{currency.format(spent)} / {currency.format(Number(item.amount))}</strong></div><i><b style={{ width: `${Math.min(100, Number(item.amount) > 0 ? spent / Number(item.amount) * 100 : 0)}%` }} /></i></div>; })}{!budgets.length && <p className="empty-state">No budgets saved yet.</p>}</div></>}
-    {view === 'Settings' && <div className="panel settings-panel"><PanelHeading title="Account" subtitle="Signed-in workspace details" /><p><strong>{user.name}</strong></p><p>{user.email}</p><button className="secondary-button" onClick={() => { api.get('/export/csv', { responseType: 'blob' }).then((res) => { const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = 'finsight-transactions.csv'; a.click(); URL.revokeObjectURL(url); }).catch((e) => alert(formatApiError(e, 'Could not export CSV.'))); }}>Export transactions as CSV</button><button className="text-button" onClick={onLogout}>Sign out</button></div>}
+    {view === 'Settings' && <div className="panel settings-panel"><PanelHeading title="Account" subtitle="Signed-in workspace details" /><p><strong>{user.name}</strong></p><p>{user.email}</p><button className="secondary-button" onClick={() => { api.get('/export/csv', { responseType: 'blob' }).then((res) => { const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = 'finsight-transactions.csv'; a.click(); URL.revokeObjectURL(url); }).catch((e) => toast.error(formatApiError(e, 'Could not export CSV.'))); }}>Export transactions as CSV</button><button className="text-button" onClick={onLogout}>Sign out</button></div>}
     {(view === 'Expense Analysis' || view === 'Monthly Summary') && <><div className="feature-stat-grid"><div className="panel feature-stat"><span>Total income</span><strong>{currency.format(totalIncome)}</strong></div><div className="panel feature-stat"><span>Total expenses</span><strong>{currency.format(totalExpenses)}</strong></div><div className="panel feature-stat"><span>Net savings</span><strong>{currency.format(totalIncome - totalExpenses)}</strong></div></div><div className="panel"><PanelHeading title={view === 'Monthly Summary' ? 'Monthly summary' : 'Spending by category'} subtitle="Based on your transactions" />{view === 'Monthly Summary' ? [...transactions.reduce((map, row) => { const d = row.date instanceof Date ? row.date : new Date(row.date); const key = localMonthKey(d); const v = map.get(key) || { income: 0, expenses: 0 }; v[row.type === 'Income' ? 'income' : 'expenses'] += row.amount; map.set(key, v); return map; }, new Map())].sort(([a], [b]) => b.localeCompare(a)).map(([month, v]) => <div className="feature-bar" key={month}><div><span>{month}</span><strong>Income {currency.format(v.income)} &middot; Expenses {currency.format(v.expenses)} &middot; Savings {currency.format(v.income - v.expenses)}</strong></div></div>) : categories.map(([name, amount], i) => <div className="feature-bar" key={name}><div><span>{name}</span><strong>{currency.format(amount)}</strong></div><i><b style={{ width: `${Math.max(4, amount / (categories[0]?.[1] || 1) * 100)}%`, background: COLORS[i % COLORS.length] }} /></i></div>)}</div></>}
   </div>;
 }

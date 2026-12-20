@@ -41,7 +41,7 @@ export function ToastProvider({ children }) {
         {toasts.map((t) => {
           const Icon = icons[t.kind] || Info;
           return (
-            <div key={t.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs shadow-lg ${styles[t.kind]}`}>
+            <div key={t.id} className={`toast-card flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs shadow-lg ${styles[t.kind]}`}>
               <Icon size={15} className="mt-0.5 shrink-0" />
               <span className="flex-1">{t.message}</span>
               <button onClick={() => dismiss(t.id)} className="opacity-60 hover:opacity-100" aria-label="Dismiss notification">

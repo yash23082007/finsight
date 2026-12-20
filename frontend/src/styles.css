@@ -199,3 +199,67 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .content-wrap > *, .modal-backdrop, .modal-card, .empty-state, .empty-hero, .badge { animation: none !important; }
 }
+
+/* ---- Polish layer: page swaps, staggered lists, toasts, skeletons ---- */
+@keyframes fs-toast-in { from { opacity: 0; transform: translateX(28px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes fs-bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes fs-shimmer { from { background-position: -400px 0; } to { background-position: 400px 0; } }
+@keyframes fs-pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+/* View swap: children replay the staggered entrance on every route change */
+.view-swap > * { animation: fs-fade-up .45s cubic-bezier(.22,.8,.36,1) both; }
+.view-swap > *:nth-child(2) { animation-delay: .05s; }
+.view-swap > *:nth-child(3) { animation-delay: .1s; }
+.view-swap > *:nth-child(4) { animation-delay: .15s; }
+.view-swap > *:nth-child(5) { animation-delay: .2s; }
+.view-swap > *:nth-child(n+6) { animation-delay: .25s; }
+
+/* Staggered list rows */
+.transaction-list .transaction-row, .feature-view .feature-bar, .checklist-list .checklist-step {
+  animation: fs-fade-up .35s cubic-bezier(.22,.8,.36,1) both;
+}
+.transaction-list .transaction-row:nth-child(2), .feature-view .feature-bar:nth-child(2), .checklist-list .checklist-step:nth-child(2) { animation-delay: .04s; }
+.transaction-list .transaction-row:nth-child(3), .feature-view .feature-bar:nth-child(3), .checklist-list .checklist-step:nth-child(3) { animation-delay: .08s; }
+.transaction-list .transaction-row:nth-child(4), .feature-view .feature-bar:nth-child(4), .checklist-list .checklist-step:nth-child(4) { animation-delay: .12s; }
+.transaction-list .transaction-row:nth-child(5), .feature-view .feature-bar:nth-child(5), .checklist-list .checklist-step:nth-child(5) { animation-delay: .16s; }
+.transaction-list .transaction-row:nth-child(n+6), .feature-view .feature-bar:nth-child(n+6), .checklist-list .checklist-step:nth-child(n+6) { animation-delay: .2s; }
+
+/* Chat bubbles */
+.chat-bubble { animation: fs-fade-up .3s cubic-bezier(.22,.8,.36,1) both; }
+
+/* Toast entrance */
+.toast-card { animation: fs-toast-in .3s cubic-bezier(.22,.8,.36,1) both; }
+
+/* Progress bars grow on mount, glide on update */
+.progress-track span, .feature-bar i b {
+  transform-origin: left center;
+  animation: fs-bar-grow .8s cubic-bezier(.22,.8,.36,1) both;
+  transition: width .6s cubic-bezier(.22,.8,.36,1);
+}
+
+/* Skeleton loading shimmer */
+.skeleton-wrap { display: grid; gap: 15px; width: 100%; }
+.skeleton-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 13px; }
+.skeleton-card, .skeleton-panel, .skeleton-line {
+  border-radius: 11px;
+  background: linear-gradient(90deg, #eef1ed 25%, #f7f9f7 50%, #eef1ed 75%);
+  background-size: 800px 100%;
+  animation: fs-shimmer 1.4s linear infinite;
+}
+.skeleton-card { height: 152px; }
+.skeleton-panel { height: 280px; }
+.skeleton-line { height: 14px; }
+.loading-state .skeleton-wrap { max-width: 1100px; margin: 0 auto; }
+.loading-state-text { animation: fs-pulse-soft 1.6s ease-in-out infinite; }
+
+@media (max-width: 1100px) { .skeleton-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 780px) { .skeleton-grid { grid-template-columns: 1fr; } .skeleton-card { height: 126px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .view-swap > *, .transaction-list .transaction-row, .feature-view .feature-bar,
+  .checklist-list .checklist-step, .chat-bubble, .toast-card,
+  .progress-track span, .feature-bar i b {
+    animation: none !important;
+  }
+  .skeleton-card, .skeleton-panel, .skeleton-line { animation: none !important; background: #eef1ed; }
+}

@@ -583,7 +583,7 @@ export default function TransactionsView({ onRefresh }) {
               disabled={savingSplit || splitParts.filter((p) => p.category.trim() && Number(p.amount) > 0).length < 2 || Math.abs(splitTotal - splitTarget) >= 0.01}
               className="primary-button text-xs w-full mt-4"
             >
-              {savingSplit ? 'Splitting...' : 'Split transaction'}
+              {savingSplit ? 'Splitting...' : 'Apply split'}
             </button>
           </form>
         </div>
