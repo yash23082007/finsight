@@ -29,6 +29,7 @@ class User(Base):
     role = Column(String, default="user", nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
     sessions_valid_after = Column(Integer, nullable=True)
+    alert_prefs = Column(JSON, nullable=True)
 
 
 class Transaction(Base):

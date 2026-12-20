@@ -58,6 +58,8 @@ def init_db():
                 connection.exec_driver_sql("ALTER TABLE users ADD COLUMN created_at DATETIME")
             if "sessions_valid_after" not in user_cols:
                 connection.exec_driver_sql("ALTER TABLE users ADD COLUMN sessions_valid_after INTEGER")
+            if "alert_prefs" not in user_cols:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN alert_prefs JSON")
 
             # Upgrade transactions table columns
             tx_cols = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(transactions)")}

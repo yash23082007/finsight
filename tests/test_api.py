@@ -1,7 +1,7 @@
 import io
 import os
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import pytest
 import pandas as pd
 from fastapi import HTTPException
@@ -808,3 +808,40 @@ def test_budget_delete(client):
     assert client.delete(f"/api/budgets/{budget_id}").status_code == 204
     assert client.get("/api/budgets").json() == []
     assert client.delete(f"/api/budgets/{budget_id}").status_code == 404
+
+
+def test_alert_preferences_crud_and_disable(client):
+    email = f"alerts_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Alerts User"})
+
+    default_prefs = client.get("/api/alerts/preferences").json()
+    assert default_prefs == {"alerts_enabled": True, "budget_threshold_pct": 85, "frequency": "monthly"}
+
+    updated = client.put("/api/alerts/preferences", json={
+        "alerts_enabled": False,
+        "budget_threshold_pct": 90,
+        "frequency": "weekly",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["alerts_enabled"] is False
+    assert client.get("/api/alerts/preferences").json()["frequency"] == "weekly"
+    assert client.put("/api/alerts/preferences", json={"frequency": "hourly"}).status_code == 422
+
+    current_month = datetime.utcnow().strftime("%Y-%m")
+    client.post("/api/budgets", json={"category": "Food", "amount": 1000, "month_year": current_month})
+    client.post("/api/transactions", json={
+        "date": date.today().isoformat(),
+        "description": "Team lunch",
+        "amount": 950,
+        "type": "Expense",
+        "category": "Food",
+    })
+
+    # Disabled: no new budget alert is generated
+    alerts = client.get("/api/alerts").json()
+    assert not any(a["alert_type"] == "budget_threshold" for a in alerts)
+
+    # Re-enabled at 85%: the 95% budget now alerts
+    client.put("/api/alerts/preferences", json={"alerts_enabled": True, "budget_threshold_pct": 85})
+    alerts = client.get("/api/alerts").json()
+    assert any(a["alert_type"] == "budget_threshold" for a in alerts)

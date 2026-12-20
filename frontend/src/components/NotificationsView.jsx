@@ -6,6 +6,9 @@ export default function NotificationsView() {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [prefs, setPrefs] = useState(null);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsSaved, setPrefsSaved] = useState(false);
 
   const loadAlerts = () => {
     setLoading(true);
@@ -18,7 +21,30 @@ export default function NotificationsView() {
 
   useEffect(() => {
     loadAlerts();
+    api.get('/alerts/preferences')
+      .then((res) => setPrefs(res.data))
+      .catch(() => setPrefs(null));
   }, []);
+
+  const handleSavePrefs = async () => {
+    if (!prefs) return;
+    setSavingPrefs(true);
+    setPrefsSaved(false);
+    try {
+      const res = await api.put('/alerts/preferences', {
+        alerts_enabled: prefs.alerts_enabled,
+        budget_threshold_pct: Number(prefs.budget_threshold_pct),
+        frequency: prefs.frequency,
+      });
+      setPrefs(res.data);
+      setPrefsSaved(true);
+      loadAlerts();
+    } catch (err) {
+      setError(formatApiError(err, 'Could not save alert preferences.'));
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
 
   const handleMarkRead = async (id) => {
     try {
@@ -41,6 +67,57 @@ export default function NotificationsView() {
       </div>
 
       {error && <p className="form-error" role="alert">{error}</p>}
+
+      {prefs && (
+        <div className="panel p-4">
+          <h3 className="text-sm font-bold text-slate-900">Alert preferences</h3>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Budget alerts are evaluated in-app when you open this page. No email or marketing messages are sent.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={prefs.alerts_enabled}
+                onChange={(e) => setPrefs({ ...prefs, alerts_enabled: e.target.checked })}
+              />
+              Enable budget alerts
+            </label>
+            <label className="text-xs text-slate-700">
+              <span className="block mb-1">Alert when budget reaches</span>
+              <select
+                value={prefs.budget_threshold_pct}
+                onChange={(e) => setPrefs({ ...prefs, budget_threshold_pct: Number(e.target.value) })}
+                className="form-input text-xs"
+                disabled={!prefs.alerts_enabled}
+              >
+                {[50, 60, 70, 75, 80, 85, 90, 95, 100].map((pct) => (
+                  <option key={pct} value={pct}>{pct}%</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs text-slate-700">
+              <span className="block mb-1">Repeat frequency</span>
+              <select
+                value={prefs.frequency}
+                onChange={(e) => setPrefs({ ...prefs, frequency: e.target.value })}
+                className="form-input text-xs"
+                disabled={!prefs.alerts_enabled}
+              >
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex items-center gap-3 mt-4">
+            <button onClick={handleSavePrefs} disabled={savingPrefs} className="primary-button text-xs">
+              {savingPrefs ? 'Saving...' : 'Save preferences'}
+            </button>
+            {prefsSaved && <span className="text-[11px] text-emerald-600">Saved.</span>}
+          </div>
+        </div>
+      )}
 
       <div className="panel p-0 overflow-hidden">
         <div className="divide-y divide-slate-100">

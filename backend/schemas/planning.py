@@ -34,6 +34,12 @@ class GoalResponse(GoalCreate):
         return float(amount)
 
 
+class AlertPreferencesUpdate(BaseModel):
+    alerts_enabled: Optional[bool] = None
+    budget_threshold_pct: Optional[int] = Field(default=None, ge=50, le=100)
+    frequency: Optional[str] = Field(default=None, pattern="^(daily|weekly|monthly)$")
+
+
 class AlertResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int

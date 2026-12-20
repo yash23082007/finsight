@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db, store
 from backend.schemas.planning import (
+    AlertPreferencesUpdate,
     AlertResponse,
     GoalCreate,
     GoalResponse,
@@ -196,6 +197,64 @@ def simulate_what_if(
 
 
 # --- SMART ALERTS ---
+DEFAULT_ALERT_PREFS = {
+    "alerts_enabled": True,
+    "budget_threshold_pct": 85,
+    "frequency": "monthly",
+}
+ALERT_FREQUENCIES = {"daily", "weekly", "monthly"}
+
+
+def _alert_prefs(user: User | dict[str, Any]) -> dict[str, Any]:
+    raw = user.get("alert_prefs") if isinstance(user, dict) else getattr(user, "alert_prefs", None)
+    prefs = dict(DEFAULT_ALERT_PREFS)
+    if isinstance(raw, dict):
+        prefs.update({key: value for key, value in raw.items() if key in DEFAULT_ALERT_PREFS})
+    return prefs
+
+
+def _frequency_suffix(frequency: str, now: datetime) -> str:
+    if frequency == "daily":
+        return f"daily:{now.date().isoformat()}"
+    if frequency == "weekly":
+        iso = now.isocalendar()
+        return f"weekly:{iso.year}-W{iso.week:02d}"
+    return f"monthly:{now.strftime('%Y-%m')}"
+
+
+def _period_start(frequency: str, now: datetime) -> datetime:
+    if frequency == "daily":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if frequency == "weekly":
+        start = now - timedelta(days=now.weekday())
+        return start.replace(hour=0, minute=0, second=0, microsecond=0)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+@router.get("/alerts/preferences")
+def get_alert_preferences(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    return _alert_prefs(user)
+
+
+@router.put("/alerts/preferences")
+def update_alert_preferences(
+    payload: AlertPreferencesUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    prefs = _alert_prefs(user)
+    prefs.update(payload.model_dump(exclude_none=True))
+    if store.mongo:
+        store.mongo.update_user_alert_prefs(user["id"], prefs)
+    else:
+        user.alert_prefs = prefs
+        db.commit()
+    return prefs
+
+
 @router.get("/alerts", response_model=list[AlertResponse])
 def get_alerts(
     db: Session = Depends(get_db),
@@ -228,6 +287,12 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
     """Evaluates user budgets and recent expenses to generate proactive smart alerts."""
     user_id = user["id"] if isinstance(user, dict) else user.id
     current_month = datetime.utcnow().strftime("%Y-%m")
+    prefs = _alert_prefs(user)
+    if not prefs["alerts_enabled"]:
+        return
+    threshold = Decimal(str(prefs["budget_threshold_pct"])) / Decimal("100")
+    now = datetime.utcnow()
+    freq_suffix = _frequency_suffix(prefs["frequency"], now)
 
     if store.mongo:
         for budget in store.mongo.list_budgets(user_id, current_month):
@@ -240,12 +305,12 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
                 current_month,
             )
             utilization = total_spent / budget_amount
-            if utilization >= Decimal("0.85"):
+            if utilization >= threshold:
                 percentage = int((utilization * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
                 severity = "critical" if utilization >= 1 else "warning"
                 store.mongo.create_alert_once(
                     user_id,
-                    f"budget-threshold:{current_month}:{budget['category'].casefold()}",
+                    f"budget-threshold:{current_month}:{budget['category'].casefold()}:{freq_suffix}",
                     {
                         "alert_type": "budget_threshold",
                         "severity": severity,
@@ -261,6 +326,10 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
         return
 
     # 1. Budget threshold check
+    year, month = int(current_month[:4]), int(current_month[5:7])
+    month_start = date(year, month, 1)
+    next_month = date(year + (month == 12), month % 12 + 1, 1)
+    period_start = _period_start(prefs["frequency"], now)
     budgets = db.query(Budget).filter(Budget.user_id == user_id, Budget.month_year == current_month).all()
     for b in budgets:
         spent = (
@@ -269,15 +338,21 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
                 Transaction.user_id == user_id,
                 Transaction.category.ilike(b.category),
                 Transaction.type == "Expense",
+                Transaction.date >= month_start,
+                Transaction.date < next_month,
             )
             .all()
         )
         total_spent = sum(row[0] for row in spent) if spent else Decimal("0.00")
         if b.amount > 0:
             utilization = float(total_spent / b.amount)
-            if utilization >= 0.85:
+            if utilization >= float(threshold):
                 title = f"Budget Alert: {b.category}"
-                existing = db.query(Alert).filter(Alert.user_id == user_id, Alert.title == title).first()
+                existing = db.query(Alert).filter(
+                    Alert.user_id == user_id,
+                    Alert.title == title,
+                    Alert.created_at >= period_start,
+                ).first()
                 if not existing:
                     severity = "critical" if utilization >= 1.0 else "warning"
                     msg = (
