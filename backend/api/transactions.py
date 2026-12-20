@@ -146,6 +146,16 @@ def load_dataframe(
         existing_ids = store.mongo.existing_transaction_ids(user_id, [item["id"] for item in transactions])
         new_transactions = [item for item in transactions if item["id"] not in existing_ids]
         store.mongo.append_transactions(user_id, new_transactions)
+        if batch_id:
+            store.mongo.create_import_batch(
+                user_id=user_id,
+                batch_id=batch_id,
+                filename=source_filename,
+                file_type=source_filename.split(".")[-1].lower(),
+                total_records=len(transactions),
+                inserted_records=len(new_transactions),
+                duplicate_records=len(transactions) - len(new_transactions),
+            )
     else:
         candidate_ids = [item.id for item in transactions]
         existing = {
@@ -392,7 +402,7 @@ def list_import_batches(
     user: User = Depends(current_user),
 ) -> list[dict[str, Any]]:
     if store.mongo:
-        return []
+        return store.mongo.list_import_batches(user["id"])
     batches = db.query(ImportBatch).filter(ImportBatch.user_id == user.id).order_by(ImportBatch.created_at.desc()).all()
     return [
         {
@@ -416,7 +426,17 @@ def rollback_import_batch(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     if store.mongo:
-        raise HTTPException(status_code=501, detail="Batch rollback not supported on MongoDB store")
+        status, deleted_count, filename = store.mongo.rollback_import_batch(batch_id, user["id"])
+        if status == "missing":
+            raise HTTPException(status_code=404, detail="Import batch not found")
+        if status == "rolled_back":
+            raise HTTPException(status_code=400, detail="This batch has already been rolled back")
+        return {
+            "batch_id": batch_id,
+            "status": "rolled_back",
+            "deleted_transactions": deleted_count,
+            "message": f"Successfully rolled back {deleted_count} transactions imported from {filename}",
+        }
 
     batch = db.query(ImportBatch).filter(ImportBatch.id == batch_id, ImportBatch.user_id == user.id).first()
     if not batch:

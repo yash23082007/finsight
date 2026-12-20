@@ -4,7 +4,7 @@ import os
 import re
 import time
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -29,6 +29,7 @@ class MongoStore:
         self.goals = self.database.savings_goals
         self.alerts = self.database.alerts
         self.plans = self.database.plans
+        self.import_batches = self.database.import_batches
         self._indexes_ready = False
 
     @staticmethod
@@ -67,6 +68,7 @@ class MongoStore:
                 partialFilterExpression={"dedupe_key": {"$type": "string"}},
             )
             self.plans.create_index("code", unique=True)
+            self.import_batches.create_index([("user_id", 1), ("created_at", -1)])
             self._indexes_ready = True
 
     def seed_plans(self, plans: tuple[dict[str, Any], ...]) -> None:
@@ -275,6 +277,50 @@ class MongoStore:
             {"id": alert_id, "user_id": user_id},
             {"$set": {"is_read": True}},
         )
+
+    def create_import_batch(
+        self,
+        user_id: int,
+        batch_id: str,
+        filename: str,
+        file_type: str,
+        total_records: int,
+        inserted_records: int,
+        duplicate_records: int,
+    ) -> None:
+        self.import_batches.insert_one({
+            "id": batch_id,
+            "user_id": user_id,
+            "filename": filename,
+            "file_type": file_type,
+            "total_records": total_records,
+            "inserted_records": inserted_records,
+            "duplicate_records": duplicate_records,
+            "status": "completed",
+            "created_at": datetime.utcnow(),
+        })
+
+    def list_import_batches(self, user_id: int) -> list[dict[str, Any]]:
+        return [
+            {key: value for key, value in document.items() if key != "_id"}
+            for document in self.import_batches.find({"user_id": user_id}).sort("created_at", -1)
+        ]
+
+    def rollback_import_batch(self, batch_id: str, user_id: int) -> tuple[str, int, str | None]:
+        """Returns (status, deleted_count, filename). status is ok|missing|rolled_back."""
+        batch = self.import_batches.find_one({"id": batch_id, "user_id": user_id})
+        if not batch:
+            return "missing", 0, None
+        if batch.get("status") == "rolled_back":
+            return "rolled_back", 0, batch.get("filename")
+        deleted = self.transactions.delete_many(
+            {"import_batch_id": batch_id, "user_id": user_id}
+        ).deleted_count
+        self.import_batches.update_one(
+            {"id": batch_id, "user_id": user_id},
+            {"$set": {"status": "rolled_back"}},
+        )
+        return "ok", deleted, batch.get("filename")
 
 
 class Store:
