@@ -92,3 +92,20 @@ button { cursor: pointer; }
 .danger-button { display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; border: 1px solid #e5b8ab; border-radius: 7px; background: #fdf1ec; color: #b3401f; font-size: 12px; font-weight: 700; }
 .danger-button:hover:not(:disabled) { background: #fbe3d9; }
 .danger-button:disabled { opacity: .55; cursor: not-allowed; }
+
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; padding: 14px 18px; border: 1px solid #d9c9a8; border-radius: 10px; background: #fdf6e9; }
+.demo-banner strong { display: block; color: #8a5a17; font-size: 12px; }
+.demo-banner span { color: #7a6a4d; font-size: 11px; line-height: 1.5; }
+.demo-banner-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.empty-hero { padding: 44px 30px; text-align: center; }
+.empty-hero h2 { margin: 0 0 10px; font-family: 'Manrope'; font-size: 24px; letter-spacing: -.8px; }
+.empty-hero-copy { max-width: 560px; margin: 0 auto 22px; color: #70806f; font-size: 13px; line-height: 1.7; }
+.empty-hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.empty-hero-note { margin: 18px 0 0; color: #9aa39b; font-size: 10px; }
+.checklist-panel { margin-bottom: 15px; }
+.checklist-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.checklist-step { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 12px; border: 1px solid #e8ebe6; border-radius: 8px; background: #fff; color: #4c574f; font-size: 12px; font-weight: 600; text-align: left; }
+.checklist-step:hover { border-color: #cfd8cf; background: #f7f9f6; }
+.checklist-step.done { color: #4f7a55; }
+.checklist-step.done span { text-decoration: line-through; }
+@media (max-width: 780px) { .demo-banner { flex-direction: column; align-items: stretch; } .demo-banner-actions { justify-content: stretch; } .demo-banner-actions button { flex: 1; justify-content: center; } }

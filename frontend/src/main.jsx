@@ -8,6 +8,8 @@ import ForecastView from './components/ForecastView';
 import GoalsView from './components/GoalsView';
 import InsightsView from './components/InsightsView';
 import PublicPage, { LEGAL_PAGES } from './components/LegalPages';
+import ActivationChecklist from './components/ActivationChecklist';
+import { DEMO_NOTE, DEMO_TRANSACTIONS } from './demoData';
 import NotificationsView from './components/NotificationsView';
 import ReportsView from './components/ReportsView';
 import SettingsView from './components/SettingsView';
@@ -30,6 +32,7 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  Upload,
   Wallet,
   X,
 } from 'lucide-react';
@@ -120,6 +123,14 @@ function App({ user, onLogout }) {
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const demoRows = useMemo(() => DEMO_TRANSACTIONS.map((row) => ({
+    ...row,
+    amount: Number(row.amount),
+    date: new Date(`${row.date}T00:00:00`),
+  })), []);
+  const sourceTransactions = demoMode ? demoRows : transactions;
   const location = useLocation();
   const navigate = useNavigate();
   const activeView = viewFromPath(location.pathname);
@@ -205,7 +216,7 @@ function App({ user, onLogout }) {
       cutoff.setMonth(cutoff.getMonth() - 12);
       cutoff.setDate(Math.min(day, new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate()));
     }
-    return transactions.filter((transaction) => {
+    return sourceTransactions.filter((transaction) => {
       const txDate = transaction.date instanceof Date && !isNaN(transaction.date) ? transaction.date : new Date(transaction.date);
       const matchesDate = !cutoff || txDate >= cutoff;
       const search = query.toLowerCase();
@@ -213,7 +224,7 @@ function App({ user, onLogout }) {
         .join(' ').toLowerCase().includes(search);
       return matchesDate && matchesQuery;
     });
-  }, [transactions, query, dateRange]);
+  }, [sourceTransactions, query, dateRange]);
 
   const metrics = useMemo(() => {
     const income = filteredTransactions.filter((item) => item.type === 'Income').reduce((sum, item) => sum + item.amount, 0);
@@ -238,6 +249,31 @@ function App({ user, onLogout }) {
     });
     return [...categories.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, 7);
   }, [filteredTransactions]);
+
+  const copyDemoToAccount = async () => {
+    setDemoBusy(true);
+    setApiError('');
+    try {
+      for (let i = 0; i < demoRows.length; i += 10) {
+        await Promise.all(demoRows.slice(i, i + 10).map((row) => api.post('/transactions', {
+          date: row.date instanceof Date ? row.date.toISOString().slice(0, 10) : row.date,
+          description: row.description,
+          amount: row.amount,
+          type: row.type,
+          category: row.category,
+          payment_method: row.payment_method,
+          merchant: row.merchant,
+          notes: row.notes,
+        })));
+      }
+      setDemoMode(false);
+      loadTransactions();
+    } catch (error) {
+      setApiError(formatApiError(error, 'Could not copy demo data. Some rows may already be saved.'));
+    } finally {
+      setDemoBusy(false);
+    }
+  };
 
   const recentTransactions = [...filteredTransactions].sort((a, b) => b.date - a.date).slice(0, 6);
   const navItems = [
@@ -280,7 +316,22 @@ function App({ user, onLogout }) {
           <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Good morning, {userFirstName}<span className="accent">.</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your money.</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>
           <div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search transactions" /></div><select value={dateRange} onChange={(event) => setDateRange(event.target.value)} aria-label="Date range"><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select><button className="icon-button" aria-label="Transaction filters" onClick={() => setFiltersOpen(!filtersOpen)}><MoreHorizontal size={19} /></button>{filtersOpen && <div className="popover filter-popover"><strong>Filters</strong><button className="text-button" onClick={() => { setQuery(''); setDateRange('Last 6 months'); setFiltersOpen(false); }}>Reset filters</button></div>}</div>
 
-          {loading ? <div className="loading-state">Loading your financial picture...</div> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={() => window.location.reload()}>Retry</button></div> : activeView === 'Overview' ? <>
+          {demoMode && (
+            <div className="demo-banner" role="status">
+              <div>
+                <strong>Demo mode</strong>
+                <span>{DEMO_NOTE}</span>
+              </div>
+              <div className="demo-banner-actions">
+                <button className="primary-button" disabled={demoBusy} onClick={copyDemoToAccount}>
+                  {demoBusy ? 'Copying...' : 'Copy demo data to my account'}
+                </button>
+                <button className="secondary-button" onClick={() => setDemoMode(false)}>Exit demo</button>
+              </div>
+            </div>
+          )}
+
+          {loading ? <div className="loading-state">Loading your financial picture...</div> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={() => window.location.reload()}>Retry</button></div> : activeView === 'Overview' ? (transactions.length === 0 && !demoMode ? <OverviewEmptyState onAdd={() => setShowTransactionForm(true)} onImport={() => navigate('/import-data')} onDemo={() => setDemoMode(true)} /> : <>
             <section className="metric-grid" aria-label="Financial summary">
               <MetricCard label="Net savings" value={metrics.savings} detail="for selected period" icon={Wallet} tone="dark" />
               <MetricCard label="Income" value={metrics.income} detail="for selected period" icon={ArrowDownRight} tone="green" />
@@ -291,12 +342,34 @@ function App({ user, onLogout }) {
             <section className="chart-grid"><div className="panel trend-panel"><PanelHeading title="Cash flow" subtitle="Income and expenses over time" action={<select value={dateRange} onChange={(event) => setDateRange(event.target.value)}><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select>} /><div className="chart-legend"><span><i className="legend-income" />Income</span><span><i className="legend-expenses" />Expenses</span></div><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><AreaChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}><defs><linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2f6f68" stopOpacity={0.2} /><stop offset="100%" stopColor="#2f6f68" stopOpacity={0} /></linearGradient><linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d95d39" stopOpacity={0.14} /><stop offset="100%" stopColor="#d95d39" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9e9e3" /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 12 }} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 11 }} tickFormatter={(value) => `₹${compactCurrency.format(value)}`} /><Tooltip formatter={(value) => currency.format(value)} contentStyle={{ border: '1px solid #e5e6df', borderRadius: 8, boxShadow: '0 8px 20px #26352a14' }} /><Area type="monotone" dataKey="income" stroke="#2f6f68" strokeWidth={2.5} fill="url(#incomeFill)" /><Area type="monotone" dataKey="expenses" stroke="#d95d39" strokeWidth={2.5} fill="url(#expenseFill)" /></AreaChart></ResponsiveContainer></div></div><div className="panel category-panel"><PanelHeading title="Where your money goes" subtitle="Spending by category" action={<button className="text-button" onClick={() => navigate('/expense-analysis')}>View details <ArrowUpRight size={14} /></button>} /><div className="donut-wrap"><ResponsiveContainer width="52%" height="100%"><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={66} outerRadius={93} paddingAngle={3} stroke="none">{categoryData.map((entry, index) => <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />)}</Pie><Tooltip formatter={(value) => currency.format(value)} /></PieChart></ResponsiveContainer><div className="category-list">{categoryData.slice(0, 5).map((category, index) => <div className="category-row" key={category.name}><span><i style={{ background: COLORS[index % COLORS.length] }} />{category.name}</span><strong>{currency.format(category.value)}</strong></div>)}</div></div></div></section>
 
             <section className="bottom-grid"><div className="panel transactions-panel"><PanelHeading title="Recent transactions" subtitle="Your latest activity" action={<button className="text-button" onClick={() => navigate('/transactions')}>See all <ArrowUpRight size={14} /></button>} /><div className="transaction-list">{recentTransactions.map((transaction) => <div className="transaction-row" key={transaction.id}><div className={`transaction-icon ${transaction.type.toLowerCase()}`}>{transaction.type === 'Income' ? <ArrowDownRight size={17} /> : <ArrowUpRight size={17} />}</div><div className="transaction-main"><strong>{transaction.merchant || transaction.description}</strong><span>{transaction.category} · {formatSafeDate(transaction.date, { day: 'numeric', month: 'short' })}</span></div><strong className={transaction.type === 'Income' ? 'income-text' : ''}>{transaction.type === 'Income' ? '+' : '-'}{currency.format(transaction.amount)}</strong></div>)}</div></div><div className="panel insight-panel"><div className="insight-orbit"><Sparkles size={20} /></div><p className="kicker">Based on your transactions</p><h2>{insights[0]?.title || "Your financial insights"}</h2><p>{insights[0]?.description || "Add transactions to see patterns from your financial activity."}</p><button className="secondary-button" onClick={() => navigate('/insights')}>Explore insights <ArrowUpRight size={15} /></button></div></section>
-          </> : <FeaturePage view={activeView} transactions={filteredTransactions} allTransactions={transactions} user={user} onAdd={() => setShowTransactionForm(true)} onDelete={removeTransaction} onRefresh={loadTransactions} onLogout={onLogout} />}
+          </>) : <FeaturePage view={activeView} transactions={filteredTransactions} allTransactions={transactions} user={user} onAdd={() => setShowTransactionForm(true)} onDelete={removeTransaction} onRefresh={loadTransactions} onLogout={onLogout} />}
+          {activeView === 'Overview' && !demoMode && transactions.length <= 5 && (
+            <ActivationChecklist hasTransactions={transactions.length > 0} />
+          )}
           <footer className="disclaimer">FinSight is an educational financial analysis tool. It does not provide financial advice.</footer>
         </div>
       </main>
       {showTransactionForm && <TransactionForm onClose={() => setShowTransactionForm(false)} onSubmit={addTransaction} />}
     </div>
+  );
+}
+
+function OverviewEmptyState({ onAdd, onImport, onDemo }) {
+  return (
+    <section className="panel empty-hero">
+      <p className="kicker">Welcome to FinSight</p>
+      <h2>Your financial picture starts here.</h2>
+      <p className="empty-hero-copy">
+        Add a transaction, import a bank or UPI statement, or explore a clearly labeled demo
+        to see how dashboards, budgets, and insights work — before you share any real data.
+      </p>
+      <div className="empty-hero-actions">
+        <button className="primary-button" onClick={onAdd}><Plus size={16} /> Add your first transaction</button>
+        <button className="secondary-button" onClick={onImport}><Upload size={16} /> Import a statement</button>
+        <button className="secondary-button" onClick={onDemo}><Sparkles size={16} /> Explore demo data</button>
+      </div>
+      <p className="empty-hero-note">Demo data is fictional sample content and is never saved to your account unless you choose to copy it.</p>
+    </section>
   );
 }
 
