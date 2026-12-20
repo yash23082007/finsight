@@ -129,9 +129,10 @@ export default function AICopilotView() {
             <Sparkles size={16} />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-slate-900">FinSight 3.0 Deterministic Financial Co-Pilot</h3>
+            <h3 className="text-xs font-bold text-slate-900">FinSight AI Financial Co-Pilot</h3>
             <p className="text-[11px] text-slate-500">
-              Guaranteed zero arithmetic hallucinations: numbers are computed directly from your bank database.
+              Every figure is computed from your records by deterministic rules; AI only phrases the explanation.
+              Expand &quot;Evidence&quot; on any answer to inspect the exact records behind it.
             </p>
           </div>
         </div>

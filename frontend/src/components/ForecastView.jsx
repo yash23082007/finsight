@@ -26,11 +26,11 @@ export default function ForecastView() {
     return <div role="alert" className="panel text-sm text-rose-700">{error}</div>;
   }
 
-  if (forecast?.available === false) {
+  if (!forecast || forecast.available === false) {
     return (
       <div className="panel space-y-2">
         <h2 className="text-base font-bold text-slate-900">Cash-flow estimate unavailable</h2>
-        <p className="text-sm text-slate-600">{forecast.message}</p>
+        <p className="text-sm text-slate-600">{forecast?.message || 'No forecast data is available yet.'}</p>
         <p className="text-xs text-slate-500">
           FinSight does not substitute sample values for your financial history. Estimates are based on recorded transactions and are not guarantees.
         </p>
