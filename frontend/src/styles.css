@@ -109,3 +109,18 @@ button { cursor: pointer; }
 .checklist-step.done { color: #4f7a55; }
 .checklist-step.done span { text-decoration: line-through; }
 @media (max-width: 780px) { .demo-banner { flex-direction: column; align-items: stretch; } .demo-banner-actions { justify-content: stretch; } .demo-banner-actions button { flex: 1; justify-content: center; } }
+
+.briefing-panel { margin-bottom: 15px; }
+.briefing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 16px; }
+.briefing-stat { padding: 12px 14px; border: 1px solid #e8ebe6; border-radius: 9px; background: #fafbf9; }
+.briefing-stat span { display: block; color: #9aa39b; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.briefing-stat strong { display: block; margin-top: 5px; font-family: 'Manrope'; font-size: 17px; letter-spacing: -.4px; }
+.briefing-budgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 14px; }
+.briefing-budget-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid #eef1ed; border-radius: 8px; font-size: 11px; }
+.briefing-budget-name { font-weight: 700; color: #3c463f; }
+.briefing-budget-values { display: flex; align-items: center; gap: 8px; color: #68736b; font-weight: 600; }
+.briefing-budget-values em { font-style: normal; font-size: 10px; font-weight: 700; }
+.briefing-budget-values em.over { color: #b3401f; }
+.briefing-budget-values em.ahead { color: #a06a12; }
+.briefing-actions { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.briefing-actions .checklist-step { border-style: dashed; }

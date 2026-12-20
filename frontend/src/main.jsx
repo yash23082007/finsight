@@ -9,6 +9,7 @@ import GoalsView from './components/GoalsView';
 import InsightsView from './components/InsightsView';
 import PublicPage, { LEGAL_PAGES } from './components/LegalPages';
 import ActivationChecklist from './components/ActivationChecklist';
+import MoneyBriefing from './components/MoneyBriefing';
 import { DEMO_NOTE, DEMO_TRANSACTIONS } from './demoData';
 import NotificationsView from './components/NotificationsView';
 import ReportsView from './components/ReportsView';
@@ -332,6 +333,7 @@ function App({ user, onLogout }) {
           )}
 
           {loading ? <div className="loading-state">Loading your financial picture...</div> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={() => window.location.reload()}>Retry</button></div> : activeView === 'Overview' ? (transactions.length === 0 && !demoMode ? <OverviewEmptyState onAdd={() => setShowTransactionForm(true)} onImport={() => navigate('/import-data')} onDemo={() => setDemoMode(true)} /> : <>
+            <MoneyBriefing transactions={sourceTransactions} />
             <section className="metric-grid" aria-label="Financial summary">
               <MetricCard label="Net savings" value={metrics.savings} detail="for selected period" icon={Wallet} tone="dark" />
               <MetricCard label="Income" value={metrics.income} detail="for selected period" icon={ArrowDownRight} tone="green" />

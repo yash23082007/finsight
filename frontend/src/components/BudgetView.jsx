@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Target, AlertTriangle, CheckCircle, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Target, AlertTriangle, CheckCircle, Trash2, X } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -20,6 +20,7 @@ export default function BudgetView() {
     amount: '',
     month_year: currentMonthKey(),
   });
+  const [editingBudget, setEditingBudget] = useState(null);
 
   const loadData = () => {
     setLoading(true);
@@ -40,18 +41,48 @@ export default function BudgetView() {
     loadData();
   }, [selectedMonth]);
 
+  const resetForm = () => {
+    setEditingBudget(null);
+    setForm({ category: '', amount: '', month_year: selectedMonth });
+  };
+
+  const startEdit = (budget) => {
+    setEditingBudget(budget);
+    setForm({
+      category: budget.category || '',
+      amount: String(budget.amount ?? ''),
+      month_year: budget.month_year || selectedMonth,
+    });
+  };
+
   const handleSaveBudget = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/budgets', {
-        ...form,
+      const payload = {
+        category: form.category.trim(),
         amount: Number(form.amount),
-        month_year: selectedMonth,
-      });
-      setForm({ category: '', amount: '', month_year: selectedMonth });
+        month_year: form.month_year || selectedMonth,
+      };
+      if (editingBudget) {
+        await api.put(`/budgets/${editingBudget.id}`, payload);
+      } else {
+        await api.post('/budgets', payload);
+      }
+      resetForm();
       loadData();
     } catch (err) {
       alert(formatApiError(err, 'Could not save budget'));
+    }
+  };
+
+  const handleDeleteBudget = async (budget) => {
+    if (!window.confirm(`Delete the ${budget.category} budget for ${budget.month_year}?`)) return;
+    try {
+      await api.delete(`/budgets/${budget.id}`);
+      if (editingBudget?.id === budget.id) resetForm();
+      loadData();
+    } catch (err) {
+      alert(formatApiError(err, 'Could not delete budget'));
     }
   };
 
@@ -115,6 +146,12 @@ export default function BudgetView() {
           </div>
 
           <form onSubmit={handleSaveBudget} className="space-y-4">
+            {editingBudget && (
+              <div className="flex items-center justify-between p-2 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-indigo-800">
+                <span>Editing {editingBudget.category} · {editingBudget.month_year}</span>
+                <button type="button" onClick={resetForm} className="text-indigo-600 font-bold" aria-label="Cancel edit"><X size={14} /></button>
+              </div>
+            )}
             <div>
               <label className="form-label">Category</label>
               <input
@@ -145,15 +182,20 @@ export default function BudgetView() {
               <label className="form-label">Budget Month</label>
               <input
                 type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
+                value={form.month_year || selectedMonth}
+                onChange={(e) => setForm({ ...form, month_year: e.target.value })}
                 className="form-input text-xs"
               />
             </div>
 
             <button type="submit" className="primary-button text-xs w-full">
-              <Plus size={14} /> Save Category Budget
+              <Plus size={14} /> {editingBudget ? 'Update Budget' : 'Save Category Budget'}
             </button>
+            {editingBudget && (
+              <button type="button" onClick={resetForm} className="secondary-button text-xs w-full">
+                Cancel edit
+              </button>
+            )}
           </form>
         </div>
 
@@ -193,6 +235,20 @@ export default function BudgetView() {
                       >
                         {b.pct}%
                       </span>
+                      <button
+                        onClick={() => startEdit(b)}
+                        className="text-slate-400 hover:text-indigo-600 transition p-1"
+                        title="Edit budget"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteBudget(b)}
+                        className="text-slate-400 hover:text-rose-600 transition p-1"
+                        title="Delete budget"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   </div>
 
