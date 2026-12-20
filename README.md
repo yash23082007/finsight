@@ -28,9 +28,9 @@ FinSight is an India-first personal finance application for recording transactio
 - Multi-currency accounting is not implemented; the product is INR-oriented.
 - Plan names, prices (stored in paise), feature descriptions, and entitlements come from the database-backed catalog. Paid plans remain previews: checkout, verified provider webhooks, paid reports, and family accounts are not implemented, and paid plans are not purchasable.
 - Authentication applies a 10-failure-per-15-minute limiter per client address and endpoint. The limiter is in process memory, so multi-worker deployments need a shared store such as Redis.
-- Sessions are stateless signed cookies with a 30-day expiry. Logout clears the browser cookie, but a copied token remains valid until expiry or secret rotation; password changes do not currently revoke existing sessions.
+- Sessions are stateless signed cookies with a 30-day expiry. Logout and account deletion revoke sessions server-side via a per-user revocation marker; a token copied before revocation stays valid only until expiry or secret rotation.
 - Signup still returns HTTP 409 for a duplicate address. Its message is generic, but the status code can still reveal that an address is registered until an email-verification flow exists.
-- MongoDB-backed import batch history and rollback are not implemented. Some relational features are not available through the MongoDB path.
+- MongoDB is the production store and supports transactions, budgets, goals, alerts, import batches with rollback, and user preferences. The relational (SQLite/PostgreSQL) path is retained for development and tests.
 - Docker and production observability are not configured.
 
 ## Technology
