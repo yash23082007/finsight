@@ -246,6 +246,20 @@ export default function TransactionsView({ onRefresh }) {
     }
   };
 
+  const handleDownloadSample = async () => {
+    try {
+      const res = await api.get('/import/sample.csv', { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'finsight-sample-statement.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(formatApiError(err, 'Could not download sample file'));
+    }
+  };
+
   const handleExportCsv = async () => {
     try {
       const res = await api.get('/export/csv', { responseType: 'blob' });
@@ -668,6 +682,9 @@ export default function TransactionsView({ onRefresh }) {
                 <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto mb-4">
                   Select your bank statement export. FinSight will automatically parse dates, amounts, and UPI descriptions.
                 </p>
+                <button type="button" onClick={handleDownloadSample} className="text-xs text-indigo-600 hover:underline mb-3">
+                  Download a sample CSV to try the format
+                </button>
                 <label className="primary-button text-xs cursor-pointer inline-flex">
                   <span>Browse File</span>
                   <input
@@ -691,6 +708,13 @@ export default function TransactionsView({ onRefresh }) {
                     <span className="font-semibold text-emerald-600">{importPreview.valid_rows} valid transactions</span>
                     {' '}· {importPreview.invalid_rows} invalid rows will be skipped
                   </div>
+                  {(importPreview.credits_total || importPreview.debits_total) && (
+                    <div className="text-slate-600">
+                      Parsed totals: credits ₹{Number(importPreview.credits_total || 0).toLocaleString('en-IN')}
+                      {' · '}debits ₹{Number(importPreview.debits_total || 0).toLocaleString('en-IN')}
+                      <span className="text-slate-400"> (from file rows, not bank-verified)</span>
+                    </div>
+                  )}
                 </div>
 
                 {importPreview.row_errors?.length > 0 && (

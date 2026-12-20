@@ -9,7 +9,7 @@ from typing import Any, Optional
 import uuid
 
 import pandas as pd
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,18 @@ def _has_optional_value(value: Any, unavailable: set[str] | None = None) -> bool
         return False
     normalized = str(value).strip().casefold()
     return normalized not in {"", "unknown", "nan", "none", *(unavailable or set())}
+
+
+def _credit_debit_totals(cleaned: pd.DataFrame) -> tuple[str, str]:
+    credits = Decimal("0")
+    debits = Decimal("0")
+    for _, row in cleaned.iterrows():
+        amount = Decimal(str(row["amount"])).copy_abs()
+        if str(row.get("type", "")).strip().casefold() == "income":
+            credits += amount
+        else:
+            debits += amount
+    return f"{credits:.2f}", f"{debits:.2f}"
 
 
 def _limit_row_errors(report: dict[str, Any]) -> dict[str, Any]:
@@ -68,6 +80,7 @@ def load_dataframe(
             status_code=422,
             detail="No valid transactions found in the file. Please ensure dates, amounts, and transaction types are valid.",
         )
+    report["credits_total"], report["debits_total"] = _credit_debit_totals(cleaned)
     user_id = user["id"] if isinstance(user, dict) else user.id
     source_columns = {str(column).strip().lower(): column for column in frame.columns}
     source_id_column = source_columns.get("transaction_id")
@@ -331,6 +344,29 @@ def delete_transaction(
     db.commit()
 
 
+SAMPLE_STATEMENT_CSV = """date,description,amount,type,category,merchant,payment_method,notes
+2025-01-01,Sample Works Inc SALARY,85000,Income,Salary,Sample Works Inc,Net Banking,Monthly salary credit
+2025-01-03,UPI-P2A-DEMO GROCERY STORE-9000000001,1240.50,Expense,Groceries,Demo Grocery Store,UPI,Weekly groceries
+2025-01-05,NETFLIX.COM,649,Expense,Entertainment,Netflix,Debit/Credit Card,Subscription
+2025-01-08,UPI-P2M-DEMO ELECTRICITY BOARD,2100,Expense,Utilities,Demo Electricity Board,UPI,Monthly bill
+2025-01-12,UPI-P2A-RENT PAYMENT-DEMO PROPERTIES,18000,Expense,Rent,Demo Properties,UPI,Monthly rent
+2025-01-15,AMAZON PAY INDIA,2430.75,Expense,Shopping,Amazon,Debit/Credit Card,Online order
+2025-01-18,FUEL STATION-DEMO PETROL PUMP,1500,Expense,Transport,Demo Petrol Pump,UPI,Fuel
+2025-01-22,DEMO CAFE COFFEE,320,Expense,Food & Dining,Demo Cafe,UPI,Coffee and snacks
+2025-01-25,INTEREST CREDIT-SAMPLE BANK,412.30,Income,Interest,Sample Bank,Net Banking,Savings interest
+2025-01-28,UPI-P2A-DEMO PHARMACY,540,Expense,Healthcare,Demo Pharmacy,UPI,Medicines
+"""
+
+
+@router.get("/import/sample.csv")
+def sample_statement_csv() -> Response:
+    return Response(
+        content=SAMPLE_STATEMENT_CSV,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="finsight-sample-statement.csv"'},
+    )
+
+
 @router.post("/import/preview")
 @router.post("/import/csv/preview")
 async def preview_statement(
@@ -339,6 +375,7 @@ async def preview_statement(
 ) -> dict[str, Any]:
     frame, filename = await parse_uploaded_file(file)
     cleaned, report = DataCleaner.clean_data(frame)
+    credits_total, debits_total = _credit_debit_totals(cleaned)
 
     preview_rows = []
     for _, row in cleaned.head(20).iterrows():
@@ -374,6 +411,8 @@ async def preview_statement(
         "rows_read": len(frame),
         "valid_rows": len(cleaned),
         "invalid_rows": report["invalid_rows_removed"],
+        "credits_total": credits_total,
+        "debits_total": debits_total,
         "row_errors": row_errors[:MAX_IMPORT_ROW_ERRORS],
         "row_errors_truncated": len(row_errors) > MAX_IMPORT_ROW_ERRORS,
         "preview_rows": preview_rows,

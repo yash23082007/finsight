@@ -548,6 +548,8 @@ def test_import_preview_reports_bad_rows_and_uses_merchant_rules_for_blank_field
     assert preview_data["preview_rows"][0]["merchant"] == "Swiggy"
     assert preview_data["preview_rows"][0]["category"] == "Food & Dining"
     assert preview_data["preview_rows"][0]["payment_method"] == "UPI"
+    assert preview_data["credits_total"] == "0.00"
+    assert preview_data["debits_total"] == "450.00"
 
     imported = client.post(
         "/api/import",
@@ -557,6 +559,8 @@ def test_import_preview_reports_bad_rows_and_uses_merchant_rules_for_blank_field
     assert imported.status_code == 200
     assert imported.json()["imported"] == 1
     assert imported.json()["report"]["invalid_rows_removed"] == 3
+    assert imported.json()["report"]["credits_total"] == "0.00"
+    assert imported.json()["report"]["debits_total"] == "450.00"
     transaction = client.get("/api/transactions").json()[0]
     assert transaction["merchant"] == "Swiggy"
     assert transaction["category"] == "Food & Dining"
@@ -580,6 +584,17 @@ def test_import_preview_shows_bounded_errors_when_every_row_is_invalid(client):
     assert len(data["row_errors"]) == 50
     assert data["row_errors_truncated"] is True
     assert data["preview_rows"] == []
+
+
+def test_sample_statement_csv_download(client):
+    response = client.get("/api/import/sample.csv")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "finsight-sample-statement.csv" in response.headers["content-disposition"]
+    frame = pd.read_csv(io.BytesIO(response.content))
+    assert list(frame.columns)[:4] == ["date", "description", "amount", "type"]
+    assert len(frame) >= 5
+    assert set(frame["type"].str.lower()) <= {"income", "expense"}
 
 
 def test_csv_import_export(client):
