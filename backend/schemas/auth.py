@@ -10,6 +10,10 @@ class AuthPayload(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
+class AccountDeletePayload(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
 class UserResponse(BaseModel):
     id: int
     email: str

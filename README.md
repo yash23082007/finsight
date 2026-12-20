@@ -27,6 +27,9 @@ FinSight is an India-first personal finance application for recording transactio
 - Forecasting requires at least three recorded months. Results depend on the transactions provided and should not be treated as guaranteed predictions.
 - Multi-currency accounting is not implemented; the product is INR-oriented.
 - Plan names, prices (stored in paise), feature descriptions, and entitlements come from the database-backed catalog. Paid plans remain previews: checkout, verified provider webhooks, paid reports, and family accounts are not implemented, and paid plans are not purchasable.
+- Authentication applies a 10-failure-per-15-minute limiter per client address and endpoint. The limiter is in process memory, so multi-worker deployments need a shared store such as Redis.
+- Sessions are stateless signed cookies with a 30-day expiry. Logout clears the browser cookie, but a copied token remains valid until expiry or secret rotation; password changes do not currently revoke existing sessions.
+- Signup still returns HTTP 409 for a duplicate address. Its message is generic, but the status code can still reveal that an address is registered until an email-verification flow exists.
 - MongoDB-backed import batch history and rollback are not implemented. Some relational features are not available through the MongoDB path.
 - Docker and production observability are not configured.
 
@@ -177,6 +180,7 @@ Application API routes use the `/api` prefix. User-data endpoints require a sign
 | `POST` | `/api/import/batches/{batch_id}/rollback` | Roll back an SQL-backed import batch |
 | `GET` | `/api/export/csv` | Export the signed-in user's transactions |
 | `GET` | `/api/insights` | Rule-based financial insights |
+| `GET` | `/api/insights/summary` | Health score, anomalies, recurring candidates, and insights from one analysis read |
 | `GET` | `/api/analytics/health-score` | Rule-based financial health indicator |
 | `GET` | `/api/analytics/anomalies` | Heuristic category-level spending flags |
 | `GET` | `/api/analytics/recurring` | Candidate recurring payments from regular, stable expenses |

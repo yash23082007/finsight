@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -100,6 +101,14 @@ class MongoStore:
     def find_user_by_id(self, user_id: int) -> dict[str, Any] | None:
         return self.users.find_one({"id": user_id})
 
+    def revoke_sessions(self, user_id: int) -> None:
+        self.users.update_one({"id": user_id}, {"$set": {"sessions_valid_after": int(time.time())}})
+
+    def delete_user(self, user_id: int) -> None:
+        for collection in (self.transactions, self.budgets, self.goals, self.alerts):
+            collection.delete_many({"user_id": user_id})
+        self.users.delete_one({"id": user_id})
+
     def create_user(self, email: str, name: str, password_hash: str) -> dict[str, Any]:
         document = {"id": self._next_id("users"), "email": email, "name": name, "password_hash": password_hash}
         self.users.insert_one(document)
@@ -180,6 +189,9 @@ class MongoStore:
         budget.update(values)
         self.budgets.replace_one({"id": budget_id, "user_id": user_id}, self._encode_money(budget))
         return self._decode_money(budget)
+
+    def delete_budget(self, budget_id: int, user_id: int) -> bool:
+        return self.budgets.delete_one({"id": budget_id, "user_id": user_id}).deleted_count == 1
 
     def list_goals(self, user_id: int) -> list[dict[str, Any]]:
         return [

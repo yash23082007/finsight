@@ -37,8 +37,15 @@ def password_matches(password: str, stored: str) -> bool:
 
 def make_token(user: Any) -> str:
     user_id = user["id"] if isinstance(user, dict) else user.id
+    now = int(time.time())
+    valid_after = (
+        user.get("sessions_valid_after")
+        if isinstance(user, dict)
+        else getattr(user, "sessions_valid_after", None)
+    )
+    iat = now if not valid_after else max(now, int(valid_after) + 1)
     payload = base64.urlsafe_b64encode(
-        json.dumps({"id": user_id, "exp": int(time.time()) + 30 * 24 * 3600}).encode()
+        json.dumps({"id": user_id, "iat": iat, "exp": iat + 30 * 24 * 3600}).encode()
     ).decode().rstrip("=")
     secret = auth_secret()
     signature = hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()

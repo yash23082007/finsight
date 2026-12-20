@@ -13,17 +13,12 @@ export default function InsightsView() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([
-      api.get('/analytics/health-score'),
-      api.get('/analytics/anomalies'),
-      api.get('/analytics/recurring'),
-      api.get('/insights'),
-    ])
-      .then(([healthResponse, anomalyResponse, recurringResponse, insightResponse]) => {
-        setHealthScore(healthResponse.data);
-        setAnomalies(anomalyResponse.data);
-        setRecurringPayments(recurringResponse.data);
-        setInsights(insightResponse.data);
+    api.get('/insights/summary')
+      .then(({ data }) => {
+        setHealthScore(data.health_score);
+        setAnomalies(data.anomalies);
+        setRecurringPayments(data.recurring_payments);
+        setInsights(data.insights);
       })
       .catch((requestError) => setError(formatApiError(requestError, 'Could not load financial insights.')))
       .finally(() => setLoading(false));

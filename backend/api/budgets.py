@@ -62,3 +62,20 @@ def update_budget(
     db.commit()
     db.refresh(budget)
     return budget
+
+
+@router.delete("/{budget_id}", status_code=204)
+def delete_budget(
+    budget_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    if store.mongo:
+        if not store.mongo.delete_budget(budget_id, user["id"]):
+            raise HTTPException(status_code=404, detail="Budget not found")
+        return
+    budget = db.query(Budget).filter(Budget.id == budget_id, Budget.user_id == user.id).first()
+    if not budget:
+        raise HTTPException(status_code=404, detail="Budget not found")
+    db.delete(budget)
+    db.commit()

@@ -112,6 +112,27 @@ def test_health_score():
     assert res['available'] is True
 
 
+def test_health_score_groups_expenses_by_calendar_month_with_exact_components():
+    df = pd.DataFrame({
+        "date": pd.to_datetime([
+            "2026-01-01", "2026-01-15", "2026-01-31",
+            "2026-02-01", "2026-02-15", "2026-02-28",
+            "2026-03-01", "2026-03-15", "2026-03-31",
+        ]),
+        "amount": [1000, 60, 40, 1000, 120, 80, 1000, 180, 120],
+        "type": ["Income", "Expense", "Expense"] * 3,
+    })
+
+    result = HealthScoreCalculator.calculate_score(df)
+
+    assert result["score"] == 90
+    assert result["components"] == {
+        "Savings Rate": 100,
+        "Expense Control": 100,
+        "Consistency": 50,
+    }
+
+
 def test_health_score_marks_insufficient_data_unavailable():
     empty_result = HealthScoreCalculator.calculate_score(pd.DataFrame())
     no_income_result = HealthScoreCalculator.calculate_score(pd.DataFrame({

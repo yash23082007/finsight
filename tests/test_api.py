@@ -4,7 +4,10 @@ import uuid
 from datetime import datetime, timedelta
 import pytest
 import pandas as pd
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from backend.core.auth_rate_limit import AuthAttemptLimiter, auth_attempt_limiter
+import backend.api.analytics as analytics_api
 from src.database.connection import SessionLocal
 from src.database.models import Plan, Subscription, User
 from src.billing.catalog import seed_plan_catalog
@@ -41,6 +44,7 @@ def test_auth_workflow(client):
     # 2. Duplicate signup should fail
     dup = client.post("/api/auth/signup", json={"email": email, "password": password, "name": "Test User"})
     assert dup.status_code == 409
+    assert "already exists" not in dup.json()["detail"].lower()
 
     # 3. Me (via cookie set during signup)
     me = client.get("/api/auth/me")
@@ -58,6 +62,38 @@ def test_auth_workflow(client):
     # 6. Invalid login
     bad_login = client.post("/api/auth/login", json={"email": email, "password": "WrongPassword!"})
     assert bad_login.status_code == 401
+
+
+def test_auth_attempt_limiter_has_a_window_and_is_scoped_by_client_and_action():
+    limiter = AuthAttemptLimiter(max_attempts=2, window_seconds=60)
+    limiter.record_failure("192.0.2.10", "login", now=100)
+    limiter.check("192.0.2.10", "login", now=101)
+    limiter.record_failure("192.0.2.10", "login", now=102)
+
+    with pytest.raises(HTTPException) as error:
+        limiter.check("192.0.2.10", "login", now=103)
+    assert getattr(error.value, "status_code", None) == 429
+    assert int(error.value.headers["Retry-After"]) > 0
+
+    limiter.check("192.0.2.11", "login", now=103)
+    limiter.check("192.0.2.10", "signup", now=103)
+    limiter.check("192.0.2.10", "login", now=162)
+
+
+def test_login_limits_repeated_failed_attempts(client):
+    auth_attempt_limiter.reset()
+    payload = {"email": "unknown-rate-limit@example.com", "password": "IncorrectPassword123!"}
+    try:
+        for _ in range(auth_attempt_limiter.max_attempts):
+            response = client.post("/api/auth/login", json=payload)
+            assert response.status_code == 401
+
+        limited = client.post("/api/auth/login", json=payload)
+        assert limited.status_code == 429
+        assert int(limited.headers["retry-after"]) > 0
+        assert "email or password" not in limited.json()["detail"].lower()
+    finally:
+        auth_attempt_limiter.reset()
 
 def test_transactions_and_analytics(client):
     email = f"user_{uuid.uuid4().hex[:8]}@example.com"
@@ -372,6 +408,31 @@ def test_forecast_and_copilot_do_not_invent_values_without_history(client):
     assert "50,000" not in copilot.json()["reply"]
 
 
+def test_insights_summary_builds_all_insight_cards_from_one_user_frame(client, monkeypatch):
+    email = f"summary_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={
+        "email": email,
+        "password": "StrongPassword123!",
+        "name": "Summary User",
+    })
+    original = analytics_api.dataframe_for
+    calls = []
+
+    def counted_frame(db, user):
+        calls.append(user["id"] if isinstance(user, dict) else user.id)
+        return original(db, user)
+
+    monkeypatch.setattr(analytics_api, "dataframe_for", counted_frame)
+    response = client.get("/api/insights/summary")
+
+    assert response.status_code == 200
+    assert set(response.json()) == {
+        "health_score", "anomalies", "recurring_payments", "insights"
+    }
+    assert len(calls) == 1
+    assert calls[0] is not None
+
+
 def test_affordability_copilot_requests_a_price_instead_of_assuming_one(client):
     email = f"user_{uuid.uuid4().hex[:8]}@example.com"
     client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Price Needed User"})
@@ -555,6 +616,35 @@ def test_csv_import_export(client):
     assert b"Coffee" in export.content
     assert b"Book" in export.content
 
+
+def test_csv_export_neutralizes_formula_cells_after_leading_whitespace(client):
+    email = f"formula_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={
+        "email": email,
+        "password": "StrongPassword123!",
+        "name": "Formula Guard User",
+    })
+    payload = {
+        "date": "2026-11-10",
+        "description": "=HYPERLINK(\"https://example.invalid\",\"open\")",
+        "amount": "12.50",
+        "type": "Expense",
+        "category": "Food",
+        "payment_method": "\t=IMPORTXML(\"https://example.invalid\",\"//x\")",
+        "merchant": "  +cmd|'/C calc'!A0",
+        "notes": "@SUM(A1:A2)",
+    }
+    created = client.post("/api/transactions", json=payload)
+    assert created.status_code == 201
+
+    exported = client.get("/api/export/csv")
+
+    assert exported.status_code == 200
+    assert "'=HYPERLINK" in exported.text
+    assert "'\t=IMPORTXML" in exported.text
+    assert "'  +cmd" in exported.text
+    assert "'@SUM" in exported.text
+
 def test_mongodb_csv_import_serializes_dates(monkeypatch):
     captured = {}
 
@@ -631,3 +721,56 @@ def test_import_retains_identical_rows_and_skips_them_on_reimport(client):
     assert second.status_code == 200
     assert second.json()["imported"] == 0
 
+
+
+def _session_token(response) -> str:
+    cookie = response.headers["set-cookie"]
+    for part in cookie.split(";"):
+        part = part.strip()
+        if part.startswith("finsight_token="):
+            return part.split("=", 1)[1]
+    raise AssertionError("finsight_token cookie missing")
+
+
+def test_logout_revokes_session_token(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    signup = client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Revoke User"})
+    token = _session_token(signup)
+
+    assert client.post("/api/auth/logout").status_code == 204
+
+    replay = client.get("/api/auth/me", headers={"Cookie": f"finsight_token={token}"})
+    assert replay.status_code == 401
+
+
+def test_delete_account_removes_user_and_data(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    password = "StrongPassword123!"
+    client.post("/api/auth/signup", json={"email": email, "password": password, "name": "Delete User"})
+    client.post("/api/transactions", json={
+        "date": "2026-11-01", "description": "Groceries", "amount": "100.00",
+        "type": "Expense", "category": "groceries",
+    })
+    client.post("/api/budgets", json={"category": "groceries", "amount": 500, "month_year": "2026-11"})
+
+    wrong = client.request("DELETE", "/api/auth/me", json={"password": "WrongPassword1!"})
+    assert wrong.status_code == 403
+    assert client.get("/api/auth/me").status_code == 200
+
+    deleted = client.request("DELETE", "/api/auth/me", json={"password": password})
+    assert deleted.status_code == 204
+    assert client.get("/api/auth/me").status_code == 401
+
+    relogin = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert relogin.status_code == 401
+
+
+def test_budget_delete(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Budget Delete"})
+    created = client.post("/api/budgets", json={"category": "dining", "amount": 2000, "month_year": "2026-11"})
+    budget_id = created.json()["id"]
+
+    assert client.delete(f"/api/budgets/{budget_id}").status_code == 204
+    assert client.get("/api/budgets").json() == []
+    assert client.delete(f"/api/budgets/{budget_id}").status_code == 404

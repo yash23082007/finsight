@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, useLocation, useNavigate } from 'react-router-dom';
 import api, { formatApiError } from './api';
@@ -106,6 +106,8 @@ function App({ user, onLogout }) {
   const [transactions, setTransactions] = useState([]);
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const sidebarRef = useRef(null);
+  const mobileMenuRef = useRef(null);
   const [dateRange, setDateRange] = useState('Last 6 months');
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
@@ -118,6 +120,37 @@ function App({ user, onLogout }) {
   const location = useLocation();
   const navigate = useNavigate();
   const activeView = viewFromPath(location.pathname);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const sidebar = sidebarRef.current;
+    const focusableSelector = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    sidebar?.querySelector('.main-nav .nav-item')?.focus();
+
+    const handleMenuKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+        mobileMenuRef.current?.focus();
+        return;
+      }
+      if (event.key !== 'Tab' || !sidebar) return;
+      const focusable = Array.from(sidebar.querySelectorAll(focusableSelector));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleMenuKeyDown);
+    return () => document.removeEventListener('keydown', handleMenuKeyDown);
+  }, [menuOpen]);
 
   const loadTransactions = () => {
     setLoading(true);
@@ -225,7 +258,7 @@ function App({ user, onLogout }) {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
+        <aside id="mobile-navigation" ref={sidebarRef} className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
         <div className="brand"><span className="brand-mark">F</span><span>finsight</span></div>
         <div className="workspace-switcher"><span className="avatar">{userInitials}</span><span><strong>{userName}&apos;s workspace</strong><small>{user.email}</small></span><button className="logout-button" onClick={onLogout} title="Sign out">↪</button></div>
         <nav className="main-nav" aria-label="Main navigation">
@@ -238,7 +271,7 @@ function App({ user, onLogout }) {
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation">{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div><div className="top-actions"><div className="notification-wrap"><button className="icon-button" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ''}`} onClick={() => { const opening = !notificationsOpen; setNotificationsOpen(opening); if (opening) loadAlerts(); }}><Bell size={19} />{unreadAlerts.length > 0 && <i />}</button>{notificationsOpen && <div className="popover"><strong>Notifications{unreadAlerts.length > 0 ? ` (${unreadAlerts.length} unread)` : ''}</strong>{alertsError ? <span role="alert">{alertsError}</span> : alerts.length ? <>{alerts.slice(0, 3).map((alert) => <button key={alert.id} className="notification-preview" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}><b>{alert.title}</b><span>{alert.message}</span></button>)}<button className="text-button" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}>View all notifications</button></> : <span>No notifications yet.</span>}</div>}</div><div className="top-avatar">{userInitials}</div></div></header>
+        <header className="topbar"><button ref={mobileMenuRef} className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-controls="mobile-navigation" aria-expanded={menuOpen}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div><div className="top-actions"><div className="notification-wrap"><button className="icon-button" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ''}`} onClick={() => { const opening = !notificationsOpen; setNotificationsOpen(opening); if (opening) loadAlerts(); }}><Bell size={19} />{unreadAlerts.length > 0 && <i />}</button>{notificationsOpen && <div className="popover"><strong>Notifications{unreadAlerts.length > 0 ? ` (${unreadAlerts.length} unread)` : ''}</strong>{alertsError ? <span role="alert">{alertsError}</span> : alerts.length ? <>{alerts.slice(0, 3).map((alert) => <button key={alert.id} className="notification-preview" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}><b>{alert.title}</b><span>{alert.message}</span></button>)}<button className="text-button" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}>View all notifications</button></> : <span>No notifications yet.</span>}</div>}</div><div className="top-avatar">{userInitials}</div></div></header>
 
         <div className="content-wrap">
           <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Good morning, {userFirstName}<span className="accent">.</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your money.</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>

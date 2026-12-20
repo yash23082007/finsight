@@ -45,6 +45,16 @@ def _limit_row_errors(report: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
+def _safe_csv_text(value: Any) -> Any:
+    if value is None or pd.isna(value):
+        return value
+    text = str(value)
+    formula_candidate = text.lstrip(" \t\r\n\ufeff")
+    if formula_candidate.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return value
+
+
 def load_dataframe(
     db: Session | None,
     frame: pd.DataFrame,
@@ -435,9 +445,7 @@ def export_csv(db: Session = Depends(get_db), user: User = Depends(current_user)
     frame = dataframe_for(db, user)
     for column in ("description", "merchant", "notes", "category", "payment_method"):
         if column in frame.columns:
-            frame[column] = frame[column].map(
-                lambda value: "'" + str(value) if str(value).startswith(("=", "+", "-", "@")) else value
-            )
+            frame[column] = frame[column].map(_safe_csv_text)
     stream = io.StringIO()
     frame.to_csv(stream, index=False)
     stream.seek(0)

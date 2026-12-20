@@ -28,6 +28,7 @@ class User(Base):
     tier = Column(String, default="free", nullable=True)
     role = Column(String, default="user", nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
+    sessions_valid_after = Column(Integer, nullable=True)
 
 
 class Transaction(Base):

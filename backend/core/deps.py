@@ -50,6 +50,14 @@ def current_user(
             raise ValueError
         user_id = claims["id"]
         user = store.mongo.find_user_by_id(int(user_id)) if store.mongo else db.get(User, int(user_id))
+        if user is not None:
+            valid_after = (
+                user.get("sessions_valid_after")
+                if isinstance(user, dict)
+                else getattr(user, "sessions_valid_after", None)
+            )
+            if valid_after and int(claims.get("iat") or 0) <= int(valid_after):
+                user = None
     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
         user = None
     if not user:

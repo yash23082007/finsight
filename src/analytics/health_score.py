@@ -74,7 +74,15 @@ class HealthScoreCalculator:
         
         # Component 3: Consistency (Max 20 points)
         # Low variance in monthly expenses
-        monthly_exp = recent_df[recent_df['type'] == 'Expense'].resample('ME', on='date')['amount'].sum() if 'type' in recent_df.columns else pd.Series(dtype=float)
+        if 'type' in recent_df.columns:
+            expenses = recent_df[recent_df['type'] == 'Expense']
+            monthly_exp = (
+                expenses.groupby(expenses['date'].dt.to_period('M'))['amount'].sum()
+                if not expenses.empty
+                else pd.Series(dtype=float)
+            )
+        else:
+            monthly_exp = pd.Series(dtype=float)
         cv = monthly_exp.std() / monthly_exp.mean() if monthly_exp.mean() > 0 and not pd.isna(monthly_exp.std()) else 1
         consistency_score = min(20, max(0, 20 - (cv * 20)))
         

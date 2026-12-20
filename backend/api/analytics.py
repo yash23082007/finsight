@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.core.deps import current_user, get_db
 from backend.services.data_service import dataframe_for
 from backend.services.summary_service import calculate_dashboard_summary
+from backend.services.analytics_service import build_insights_summary
 from src.analytics.health_score import HealthScoreCalculator
 from src.analytics.insights import InsightEngine
 from src.database.models import User
@@ -92,3 +93,8 @@ def health_score(db: Session = Depends(get_db), user: User = Depends(current_use
 @router.get("/insights")
 def insights(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[dict[str, Any]]:
     return InsightEngine.generate_insights(dataframe_for(db, user))
+
+
+@router.get("/insights/summary")
+def insights_summary(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
+    return build_insights_summary(dataframe_for(db, user))
