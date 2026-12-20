@@ -170,9 +170,21 @@ class DocumentParser:
     @classmethod
     def _parse_csv(cls, content: bytes) -> pd.DataFrame:
         try:
-            return pd.read_csv(io.BytesIO(content))
+            text = content.decode("utf-8")
         except UnicodeDecodeError:
-            return pd.read_csv(io.BytesIO(content), encoding="latin1")
+            text = content.decode("latin1")
+        # Bank CSV exports often include metadata rows before the real header.
+        # Detect the header row the same way the Excel path does.
+        lines = text.splitlines()
+        header_keywords = {"date", "description", "narration", "particulars", "amount", "withdrawal", "deposit", "type", "debit", "credit"}
+        best_row, best_matches = 0, 0
+        for idx, line in enumerate(lines[:25]):
+            cells = {cell.strip().lower() for cell in line.split(",")}
+            matches = len(cells & header_keywords)
+            if matches > best_matches:
+                best_matches, best_row = matches, idx
+        df = pd.read_csv(io.StringIO(text), skiprows=best_row)
+        return cls._standardize_columns(df)
 
     @classmethod
     def _parse_excel(cls, content: bytes) -> pd.DataFrame:

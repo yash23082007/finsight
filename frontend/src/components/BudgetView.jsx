@@ -21,16 +21,19 @@ export default function BudgetView() {
     month_year: currentMonthKey(),
   });
   const [editingBudget, setEditingBudget] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
 
   const loadData = () => {
     setLoading(true);
     setError('');
     Promise.all([
       api.get(`/budgets?month_year=${selectedMonth}`).then((res) => res.data),
+      api.get('/budgets/suggestions').then((res) => res.data).catch(() => []),
       api.get('/transactions').then((res) => res.data),
     ])
-      .then(([budgetsData, txData]) => {
+      .then(([budgetsData, suggestionsData, txData]) => {
         setBudgets(budgetsData);
+        setSuggestions(suggestionsData || []);
         setTransactions(txData);
       })
       .catch((err) => setError(formatApiError(err, 'Failed to load budgets and transactions.')))
@@ -176,6 +179,16 @@ export default function BudgetView() {
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
                 className="form-input text-xs"
               />
+              {(() => {
+                const match = suggestions.find(
+                  (s) => s.category.toLowerCase() === form.category.trim().toLowerCase()
+                );
+                return match ? (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Suggested ₹{match.suggested_amount.toLocaleString('en-IN')} — {match.basis} across {match.months_used} month{match.months_used === 1 ? '' : 's'}.
+                  </p>
+                ) : null;
+              })()}
             </div>
 
             <div>
