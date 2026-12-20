@@ -452,14 +452,17 @@ def split_transaction(
         parts_sum = sum((part.amount for part in payload.parts), Decimal("0"))
         if abs(parts_sum - original_amount) > Decimal("0.01"):
             raise HTTPException(status_code=422, detail=f"Split amounts must add up to the transaction amount (₹{original_amount})")
+        raw_date = original.get("date")
+        if hasattr(raw_date, "isoformat"):
+            raw_date = raw_date.isoformat()[:10]
         documents = []
         for part in payload.parts:
             documents.append({
                 "id": str(uuid.uuid4()),
                 "user_id": user_id,
-                "date": original.get("date"),
+                "date": raw_date,
                 "description": original.get("description"),
-                "amount": float(part.amount),
+                "amount": part.amount,
                 "type": original.get("type", "Expense"),
                 "category": part.category.strip(),
                 "payment_method": original.get("payment_method"),
