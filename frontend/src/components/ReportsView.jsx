@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, FileText, Info } from 'lucide-react';
 import api, { formatApiError } from '../api';
+import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const currentMonthKey = () => {
@@ -24,6 +25,7 @@ const monthLabel = (key) => {
 };
 
 export default function ReportsView() {
+  const toast = useToast();
   const [transactions, setTransactions] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [goals, setGoals] = useState([]);
@@ -128,7 +130,7 @@ export default function ReportsView() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert(formatApiError(err, 'Failed to export CSV'));
+      toast.error(formatApiError(err, 'Failed to export CSV'));
     }
   };
 

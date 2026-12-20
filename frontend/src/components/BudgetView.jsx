@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pencil, Plus, Target, AlertTriangle, CheckCircle, Trash2, X } from 'lucide-react';
 import api, { formatApiError } from '../api';
+import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const currentMonthKey = () => {
@@ -9,6 +10,7 @@ const currentMonthKey = () => {
 };
 
 export default function BudgetView() {
+  const toast = useToast();
   const [budgets, setBudgets] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,7 +76,7 @@ export default function BudgetView() {
       resetForm();
       loadData();
     } catch (err) {
-      alert(formatApiError(err, 'Could not save budget'));
+      toast.error(formatApiError(err, 'Could not save budget'));
     }
   };
 
@@ -85,7 +87,7 @@ export default function BudgetView() {
       if (editingBudget?.id === budget.id) resetForm();
       loadData();
     } catch (err) {
-      alert(formatApiError(err, 'Could not delete budget'));
+      toast.error(formatApiError(err, 'Could not delete budget'));
     }
   };
 

@@ -15,6 +15,7 @@ import NotificationsView from './components/NotificationsView';
 import ReportsView from './components/ReportsView';
 import SettingsView from './components/SettingsView';
 import SubscriptionView from './components/SubscriptionView';
+import { ToastProvider } from './components/Toast';
 import TransactionsView from './components/TransactionsView';
 import {
   ArrowDownRight,
@@ -526,4 +527,4 @@ function TransactionForm({ onClose, onSubmit }) {
   return <div className="modal-backdrop"><form className="modal-card" onSubmit={(event) => { event.preventDefault(); onSubmit({ ...form, category: form.category.trim() || 'Other', amount: Number(form.amount) }).catch((error) => setError(error.message)); }}><div className="modal-header"><div><p className="kicker">Workspace</p><h2>Add transaction</h2></div><button type="button" className="icon-button" onClick={onClose}><X size={19} /></button></div><div className="form-grid"><input required type="date" value={form.date} onChange={(event) => update('date', event.target.value)} /><select value={form.type} onChange={(event) => update('type', event.target.value)}><option>Expense</option><option>Income</option></select><input required placeholder="Description" value={form.description} onChange={(event) => update('description', event.target.value)} /><input required min="0.01" step="0.01" type="number" placeholder="Amount" value={form.amount} onChange={(event) => update('amount', event.target.value)} /><input placeholder="Category" value={form.category} onChange={(event) => update('category', event.target.value)} /><input placeholder="Merchant" value={form.merchant} onChange={(event) => update('merchant', event.target.value)} /></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button">Save transaction</button></div></form></div>;
 }
 
-createRoot(document.getElementById('root')).render(<HashRouter><Root /></HashRouter>);
+createRoot(document.getElementById('root')).render(<HashRouter><ToastProvider><Root /></ToastProvider></HashRouter>);

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, Download, LogOut, Trash2 } from 'lucide-react';
 import api, { formatApiError } from '../api';
+import { useToast } from './Toast';
 
 export default function SettingsView({ user, onLogout }) {
+  const toast = useToast();
   const [adminMetrics, setAdminMetrics] = useState(null);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
@@ -27,7 +29,7 @@ export default function SettingsView({ user, onLogout }) {
       await api.post(`/transactions/${id}/restore`);
       setDeletedTx((prev) => prev.filter((tx) => tx.id !== id));
     } catch (err) {
-      alert(formatApiError(err, 'Could not restore transaction'));
+      toast.error(formatApiError(err, 'Could not restore transaction'));
     }
   };
 
@@ -79,7 +81,7 @@ export default function SettingsView({ user, onLogout }) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert(formatApiError(err, 'Could not export CSV'));
+      toast.error(formatApiError(err, 'Could not export CSV'));
     }
   };
 

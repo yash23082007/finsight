@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Target, Plus, Calculator, TrendingUp, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import api, { formatApiError } from '../api';
+import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const compactCurrency = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 
 export default function GoalsView() {
+  const toast = useToast();
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddGoal, setShowAddGoal] = useState(false);
@@ -82,7 +84,7 @@ export default function GoalsView() {
       });
       loadGoals();
     } catch (err) {
-      alert(formatApiError(err, 'Failed to save goal'));
+      toast.error(formatApiError(err, 'Failed to save goal'));
     }
   };
 
@@ -92,7 +94,7 @@ export default function GoalsView() {
       await api.delete(`/goals/${id}`);
       loadGoals();
     } catch (err) {
-      alert(formatApiError(err, 'Failed to delete goal'));
+      toast.error(formatApiError(err, 'Failed to delete goal'));
     }
   };
 

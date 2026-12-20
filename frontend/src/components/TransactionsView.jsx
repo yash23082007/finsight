@@ -16,6 +16,7 @@ import {
   Scissors,
 } from 'lucide-react';
 import api, { formatApiError } from '../api';
+import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const todayInputDate = () => {
@@ -24,6 +25,7 @@ const todayInputDate = () => {
 };
 
 export default function TransactionsView({ onRefresh }) {
+  const toast = useToast();
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -140,7 +142,7 @@ export default function TransactionsView({ onRefresh }) {
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Could not save transaction'));
+      toast.error(formatApiError(err, 'Could not save transaction'));
     }
   };
 
@@ -176,7 +178,7 @@ export default function TransactionsView({ onRefresh }) {
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Could not update transaction'));
+      toast.error(formatApiError(err, 'Could not update transaction'));
     } finally {
       setSavingEdit(false);
     }
@@ -192,7 +194,7 @@ export default function TransactionsView({ onRefresh }) {
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Could not delete transaction'));
+      toast.error(formatApiError(err, 'Could not delete transaction'));
     }
   };
 
@@ -222,7 +224,7 @@ export default function TransactionsView({ onRefresh }) {
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Could not split transaction'));
+      toast.error(formatApiError(err, 'Could not split transaction'));
     } finally {
       setSavingSplit(false);
     }
@@ -236,7 +238,7 @@ export default function TransactionsView({ onRefresh }) {
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Could not restore transaction'));
+      toast.error(formatApiError(err, 'Could not restore transaction'));
     }
   };
 
@@ -255,7 +257,7 @@ export default function TransactionsView({ onRefresh }) {
       const res = await api.post('/import/preview', formData);
       setImportPreview(res.data);
     } catch (err) {
-      alert(formatApiError(err, 'Could not parse statement'));
+      toast.error(formatApiError(err, 'Could not parse statement'));
       setUploadFile(null);
     } finally {
       setPreviewing(false);
@@ -280,7 +282,7 @@ export default function TransactionsView({ onRefresh }) {
       loadBatches();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Import failed'));
+      toast.error(formatApiError(err, 'Import failed'));
     } finally {
       setImporting(false);
     }
@@ -290,12 +292,12 @@ export default function TransactionsView({ onRefresh }) {
     if (!window.confirm('Roll back this import batch? All imported rows from this file will be removed.')) return;
     try {
       const res = await api.post(`/import/batches/${batchId}/rollback`);
-      alert(res.data.message);
+      toast.success(res.data.message);
       loadData();
       loadBatches();
       if (onRefresh) onRefresh();
     } catch (err) {
-      alert(formatApiError(err, 'Failed to rollback batch'));
+      toast.error(formatApiError(err, 'Failed to rollback batch'));
     }
   };
 
@@ -309,7 +311,7 @@ export default function TransactionsView({ onRefresh }) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert(formatApiError(err, 'Could not download sample file'));
+      toast.error(formatApiError(err, 'Could not download sample file'));
     }
   };
 
@@ -323,7 +325,7 @@ export default function TransactionsView({ onRefresh }) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert(formatApiError(err, 'Could not export CSV'));
+      toast.error(formatApiError(err, 'Could not export CSV'));
     }
   };
 
