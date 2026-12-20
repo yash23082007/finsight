@@ -2,6 +2,59 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Send, Sparkles, Bot, User, CheckCircle2, AlertCircle } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+
+const EVIDENCE_SKIP_KEYS = new Set([
+  'recent_transactions', 'all_categories', 'categories', 'monthly', 'transactions', 'projections',
+]);
+const MONEY_KEY = /amount|income|expense|saving|cash_flow|remainder|total|purchase/;
+
+function formatEvidenceValue(key, value) {
+  if (value == null) return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') {
+    if (MONEY_KEY.test(key)) return currency.format(value);
+    return value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  }
+  return String(value);
+}
+
+function EvidenceDetails({ evidence }) {
+  if (!evidence || typeof evidence !== 'object') return null;
+  const rows = [];
+  for (const [key, value] of Object.entries(evidence)) {
+    if (value == null || EVIDENCE_SKIP_KEYS.has(key)) continue;
+    if (typeof value === 'object' && !Array.isArray(value)) {
+      for (const [subKey, subValue] of Object.entries(value)) {
+        if (subValue == null || typeof subValue === 'object') continue;
+        rows.push([`${key} · ${subKey}`, subValue]);
+      }
+      continue;
+    }
+    if (typeof value === 'object') continue;
+    rows.push([key, value]);
+  }
+  if (!rows.length) return null;
+  return (
+    <details className="mt-2 rounded-md border border-slate-200/70 bg-white/70 px-2.5 py-1.5">
+      <summary className="cursor-pointer text-[10px] font-bold text-indigo-600 select-none">
+        Evidence & calculation
+      </summary>
+      <dl className="mt-1.5 space-y-1">
+        {rows.slice(0, 10).map(([key, value]) => (
+          <div key={key} className="flex items-baseline justify-between gap-3 text-[10px]">
+            <dt className="text-slate-500 capitalize">{key.replace(/_/g, ' ')}</dt>
+            <dd className="font-semibold text-slate-800 text-right">{formatEvidenceValue(key, value)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1.5 text-[9px] text-slate-400">
+        Computed deterministically from your recorded transactions — estimates, not financial advice.
+      </p>
+    </details>
+  );
+}
+
 const DEFAULT_SUGGESTIONS = [
   'Where did my money go this month?',
   'Detect unusual spending transactions',
@@ -115,6 +168,8 @@ export default function AICopilotView() {
               )}
 
               <div className="whitespace-pre-line text-xs">{m.text}</div>
+
+              {m.evidence && <EvidenceDetails evidence={m.evidence} />}
 
               {/* Contextual Follow-up chips */}
               {m.followups && m.followups.length > 0 && (
