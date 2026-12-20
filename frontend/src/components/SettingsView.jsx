@@ -14,6 +14,22 @@ export default function SettingsView({ user, onLogout }) {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMessage, setPwMessage] = useState('');
   const [pwError, setPwError] = useState('');
+  const [deletedTx, setDeletedTx] = useState([]);
+
+  useEffect(() => {
+    api.get('/transactions/deleted')
+      .then((res) => setDeletedTx(res.data || []))
+      .catch(() => setDeletedTx([]));
+  }, []);
+
+  const handleRestore = async (id) => {
+    try {
+      await api.post(`/transactions/${id}/restore`);
+      setDeletedTx((prev) => prev.filter((tx) => tx.id !== id));
+    } catch (err) {
+      alert(formatApiError(err, 'Could not restore transaction'));
+    }
+  };
 
   useEffect(() => {
     if (user?.role !== 'admin') return;
@@ -166,6 +182,27 @@ export default function SettingsView({ user, onLogout }) {
           </button>
         </div>
       </div>
+
+      {deletedTx.length > 0 && (
+        <div className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Recently deleted</h2>
+              <p>Transactions you deleted can be restored here.</p>
+            </div>
+          </div>
+          <div className="space-y-2 text-xs">
+            {deletedTx.map((tx) => (
+              <div key={tx.id} className="flex items-center justify-between gap-3 p-2 bg-slate-50 rounded-lg">
+                <span className="truncate">
+                  <strong>{tx.description || 'Transaction'}</strong> — ₹{Number(tx.amount || 0).toLocaleString('en-IN')} · {tx.date || ''}
+                </span>
+                <button onClick={() => handleRestore(tx.id)} className="text-button whitespace-nowrap">Restore</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="panel border-red-200">
         <div className="panel-heading">

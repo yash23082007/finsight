@@ -24,7 +24,7 @@ from backend.services.data_service import dataframe_for
 from src.data.cleaner import DataCleaner
 from src.data.document_parser import DocumentParser, MerchantNormalizer
 from src.data.validator import DataValidator
-from src.database.models import ImportBatch, Transaction, User
+from src.database.models import DeletedTransaction, ImportBatch, Transaction, User
 from src.database.repository import Repository
 
 router = APIRouter(prefix="/api", tags=["transactions"])
@@ -345,6 +345,23 @@ def update_transaction(
     return transaction
 
 
+def _stash_deleted(db: Session, user_id: int, transaction) -> None:
+    payload = {
+        "id": transaction.id,
+        "date": transaction.date.isoformat() if transaction.date else None,
+        "description": transaction.description,
+        "amount": float(transaction.amount),
+        "type": transaction.type,
+        "category": transaction.category,
+        "payment_method": transaction.payment_method,
+        "merchant": transaction.merchant,
+        "notes": transaction.notes,
+        "recurring": bool(getattr(transaction, "recurring", False)),
+    }
+    db.add(DeletedTransaction(id=transaction.id, user_id=user_id, payload=payload))
+    db.commit()
+
+
 @router.delete("/transactions/{transaction_id}", status_code=204)
 def delete_transaction(
     transaction_id: str,
@@ -352,14 +369,63 @@ def delete_transaction(
     user: User = Depends(current_user),
 ) -> None:
     if store.mongo:
-        if not store.mongo.delete_transaction(transaction_id, user["id"]):
+        document = store.mongo.get_transaction(transaction_id, user["id"])
+        if not document:
             raise HTTPException(status_code=404, detail="Transaction not found")
+        store.mongo.stash_deleted_transaction(user["id"], document)
+        store.mongo.delete_transaction(transaction_id, user["id"])
         return
     transaction = db.query(Transaction).filter(Transaction.id == transaction_id, Transaction.user_id == user.id).first()
     if not transaction:
         raise HTTPException(status_code=404, detail="Transaction not found")
+    _stash_deleted(db, user.id, transaction)
     db.delete(transaction)
     db.commit()
+
+
+@router.get("/transactions/deleted")
+def list_deleted_transactions(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[dict[str, Any]]:
+    user_id = user["id"] if isinstance(user, dict) else user.id
+    if store.mongo:
+        return store.mongo.list_deleted_transactions(user_id)
+    rows = (
+        db.query(DeletedTransaction)
+        .filter(DeletedTransaction.user_id == user_id)
+        .order_by(DeletedTransaction.deleted_at.desc())
+        .limit(50)
+        .all()
+    )
+    return [{"id": row.id, "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None, **(row.payload or {})} for row in rows]
+
+
+@router.post("/transactions/{transaction_id}/restore")
+def restore_transaction(
+    transaction_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    user_id = user["id"] if isinstance(user, dict) else user.id
+    if store.mongo:
+        document = store.mongo.restore_deleted_transaction(transaction_id, user_id)
+        if not document:
+            raise HTTPException(status_code=404, detail="Deleted transaction not found")
+        return document
+    row = db.get(DeletedTransaction, transaction_id)
+    if not row or row.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Deleted transaction not found")
+    payload = dict(row.payload or {})
+    payload["date"] = date.fromisoformat(payload["date"]) if payload.get("date") else date.today()
+    restored = Transaction(id=transaction_id, user_id=user_id, **{k: v for k, v in payload.items() if k in {
+        "date", "description", "amount", "type", "category", "payment_method", "merchant", "notes",
+    }})
+    db.add(restored)
+    db.delete(row)
+    db.commit()
+    db.refresh(restored)
+    return restored
 
 
 SAMPLE_STATEMENT_CSV = """date,description,amount,type,category,merchant,payment_method,notes

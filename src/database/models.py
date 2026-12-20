@@ -164,3 +164,12 @@ class AuthAttempt(Base):
     id = Column(Integer, primary_key=True, index=True)
     bucket_key = Column(String(64), nullable=False, index=True)
     attempted_at = Column(Float, nullable=False)
+
+
+class DeletedTransaction(Base):
+    __tablename__ = "deleted_transactions"
+
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    payload = Column(JSON, nullable=False)
+    deleted_at = Column(DateTime, default=datetime.utcnow, nullable=False)

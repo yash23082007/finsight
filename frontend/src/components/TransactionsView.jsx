@@ -36,6 +36,7 @@ export default function TransactionsView({ onRefresh }) {
   const [editingTx, setEditingTx] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [lastDeleted, setLastDeleted] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBatchesModal, setShowBatchesModal] = useState(false);
   const [batches, setBatches] = useState([]);
@@ -178,13 +179,28 @@ export default function TransactionsView({ onRefresh }) {
   };
 
   const handleDelete = async (id) => {
+    const tx = transactions.find((item) => item.id === id);
     if (!window.confirm('Are you sure you want to delete this transaction?')) return;
     try {
       await api.delete(`/transactions/${id}`);
+      setLastDeleted({ id, label: tx ? `${tx.description || 'Transaction'} — ₹${Number(tx.amount).toLocaleString('en-IN')}` : id });
+      setTimeout(() => setLastDeleted(null), 15000);
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {
       alert(formatApiError(err, 'Could not delete transaction'));
+    }
+  };
+
+  const handleUndoDelete = async () => {
+    if (!lastDeleted) return;
+    try {
+      await api.post(`/transactions/${lastDeleted.id}/restore`);
+      setLastDeleted(null);
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Could not restore transaction'));
     }
   };
 
@@ -354,6 +370,15 @@ export default function TransactionsView({ onRefresh }) {
           <button onClick={() => setImportSuccess('')} className="text-emerald-700 font-bold">
             &times;
           </button>
+        </div>
+      )}
+      {lastDeleted && (
+        <div className="p-3 bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs flex items-center justify-between">
+          <span>Deleted: <strong>{lastDeleted.label}</strong>. You can restore it from Settings → recently deleted, or undo now.</span>
+          <span className="flex items-center gap-3">
+            <button onClick={handleUndoDelete} className="text-button">Undo</button>
+            <button onClick={() => setLastDeleted(null)} className="text-slate-400 font-bold">&times;</button>
+          </span>
         </div>
       )}
       {error && (

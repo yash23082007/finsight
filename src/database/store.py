@@ -31,6 +31,7 @@ class MongoStore:
         self.plans = self.database.plans
         self.import_batches = self.database.import_batches
         self.auth_attempts = self.database.auth_attempts
+        self.deleted_transactions = self.database.deleted_transactions
         self._indexes_ready = False
 
     @staticmethod
@@ -121,6 +122,31 @@ class MongoStore:
 
     def clear_all_auth_failures(self) -> None:
         self.auth_attempts.delete_many({})
+
+    def stash_deleted_transaction(self, user_id: int, document: dict[str, Any]) -> None:
+        stored = {k: v for k, v in document.items() if k != "_id"}
+        self.deleted_transactions.update_one(
+            {"id": stored.get("id"), "user_id": user_id},
+            {"$set": {"document": stored, "deleted_at": time.time()}},
+            upsert=True,
+        )
+
+    def list_deleted_transactions(self, user_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        cursor = (
+            self.deleted_transactions.find({"user_id": user_id}, {"_id": 0})
+            .sort("deleted_at", -1)
+            .limit(limit)
+        )
+        return [{"id": doc["id"], "deleted_at": doc["deleted_at"], **doc["document"]} for doc in cursor]
+
+    def restore_deleted_transaction(self, transaction_id: str, user_id: int) -> dict[str, Any] | None:
+        entry = self.deleted_transactions.find_one({"id": transaction_id, "user_id": user_id})
+        if not entry:
+            return None
+        document = dict(entry["document"])
+        self.transactions.update_one({"id": transaction_id}, {"$set": document}, upsert=True)
+        self.deleted_transactions.delete_one({"_id": entry["_id"]})
+        return document
 
     def delete_user(self, user_id: int) -> None:
         for collection in (self.transactions, self.budgets, self.goals, self.alerts):
