@@ -485,6 +485,25 @@ def test_what_if_simulation_uses_recorded_monthly_averages(client):
     assert response.json()["projected_monthly_savings"] == 63000.0
     assert response.json()["projected_balance_timeline"][0]["projected_balance"] == 53000.0
     assert response.json()["projected_net_savings_over_horizon"] == 116000.0
+    assert response.json()["income_source"] == "recorded_average"
+
+
+def test_what_if_simulation_accepts_explicit_income_assumption(client):
+    email = f"user_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Assumption User"})
+
+    response = client.post("/api/simulate/what-if", json={
+        "monthly_income": "75000.00",
+        "monthly_savings_addition": "3000.00",
+        "target_goal_amount": "100000.00",
+        "horizon_months": 2,
+    })
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["income_source"] == "user_provided"
+    assert body["projected_monthly_savings"] == 78000.0
+    assert "assumption" in body["purchase_affordability_verdict"] or "scenario" in body["purchase_affordability_verdict"]
 
 
 def test_admin_can_access_admin_metrics(client):

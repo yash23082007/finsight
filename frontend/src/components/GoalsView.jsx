@@ -22,6 +22,7 @@ export default function GoalsView() {
 
   // What-If Simulator state
   const [simForm, setSimForm] = useState({
+    monthly_income: '',
     monthly_expense_reduction: 2000,
     monthly_savings_addition: 3000,
     planned_purchase_amount: 0,
@@ -43,7 +44,13 @@ export default function GoalsView() {
   const runSimulation = () => {
     setSimulating(true);
     setSimError('');
-    api.post('/simulate/what-if', simForm)
+    const payload = {
+      ...simForm,
+      monthly_income: simForm.monthly_income === '' ? null : Number(simForm.monthly_income),
+      planned_purchase_amount: Number(simForm.planned_purchase_amount) || 0,
+      target_goal_amount: Number(simForm.target_goal_amount) || null,
+    };
+    api.post('/simulate/what-if', payload)
       .then((res) => setSimResult(res.data))
       .catch((err) => {
         setSimResult(null);
@@ -54,7 +61,6 @@ export default function GoalsView() {
 
   useEffect(() => {
     loadGoals();
-    runSimulation();
   }, []);
 
   const handleCreateGoal = async (e) => {
@@ -173,6 +179,29 @@ export default function GoalsView() {
           <div className="space-y-4">
             <div>
               <label className="form-label flex justify-between">
+                <span>Monthly Income (optional assumption)</span>
+                <span className="font-bold text-indigo-600">
+                  {simForm.monthly_income === '' ? 'Using recorded average' : currency.format(Number(simForm.monthly_income))}
+                </span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1000"
+                placeholder="e.g. 75000 — leave blank to use your recorded average"
+                value={simForm.monthly_income}
+                onChange={(e) => {
+                  setSimForm({ ...simForm, monthly_income: e.target.value });
+                }}
+                className="form-input text-xs"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Leave blank to base the simulation on your recorded transaction history, or enter an explicit assumption.
+              </p>
+            </div>
+
+            <div>
+              <label className="form-label flex justify-between">
                 <span>Reduce Discretionary Spending By</span>
                 <span className="font-bold text-indigo-600">
                   {currency.format(simForm.monthly_expense_reduction)}/mo
@@ -257,6 +286,12 @@ export default function GoalsView() {
 
           {/* Results & Chart */}
           <div className="lg:col-span-2 space-y-4">
+            {!simResult && !simError && !simulating && (
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500">
+                Enter an assumed monthly income above, or add transactions to your history, then run the simulation
+                to see projected savings, goal timelines, and purchase affordability.
+              </div>
+            )}
             {simError && (
               <div role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
                 {simError}
@@ -291,6 +326,11 @@ export default function GoalsView() {
                   <CheckCircle2 size={16} className="text-indigo-600 flex-shrink-0" />
                   <span>{simResult.purchase_affordability_verdict}</span>
                 </div>
+                <p className="text-[10px] text-slate-400">
+                  {simResult.income_source === 'user_provided'
+                    ? 'Based on the monthly income you entered as an assumption — not verified account data.'
+                    : 'Based on the average of your recorded monthly income and expenses.'}
+                </p>
 
                 {/* Timeline Chart */}
                 <div className="h-48 mt-2">

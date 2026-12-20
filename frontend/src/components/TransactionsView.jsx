@@ -3,6 +3,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Download,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -31,6 +32,9 @@ export default function TransactionsView({ onRefresh }) {
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBatchesModal, setShowBatchesModal] = useState(false);
   const [batches, setBatches] = useState([]);
@@ -131,6 +135,44 @@ export default function TransactionsView({ onRefresh }) {
       if (onRefresh) onRefresh();
     } catch (err) {
       alert(formatApiError(err, 'Could not save transaction'));
+    }
+  };
+
+  const openEdit = (tx) => {
+    setEditingTx(tx);
+    setEditForm({
+      date: tx.date,
+      description: tx.description || '',
+      amount: String(tx.amount),
+      type: tx.type || 'Expense',
+      category: tx.category || 'Other',
+      merchant: tx.merchant || '',
+      payment_method: tx.payment_method || 'Other',
+      notes: tx.notes || '',
+    });
+  };
+
+  const closeEdit = () => {
+    setEditingTx(null);
+    setEditForm(null);
+  };
+
+  const handleUpdate = async (e) => {
+    e.preventDefault();
+    if (!editingTx) return;
+    setSavingEdit(true);
+    try {
+      await api.put(`/transactions/${editingTx.id}`, {
+        ...editForm,
+        amount: Number(editForm.amount),
+      });
+      closeEdit();
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      alert(formatApiError(err, 'Could not update transaction'));
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -354,7 +396,14 @@ export default function TransactionsView({ onRefresh }) {
                   >
                     {tx.type === 'Income' ? '+' : '-'} {currency.format(tx.amount)}
                   </td>
-                  <td className="text-center">
+                  <td className="text-center whitespace-nowrap">
+                    <button
+                      onClick={() => openEdit(tx)}
+                      className="text-slate-400 hover:text-indigo-600 transition p-1"
+                      title="Edit transaction"
+                    >
+                      <Pencil size={15} />
+                    </button>
                     <button
                       onClick={() => handleDelete(tx.id)}
                       className="text-slate-400 hover:text-rose-600 transition p-1"
@@ -474,6 +523,114 @@ export default function TransactionsView({ onRefresh }) {
               </button>
               <button type="submit" className="primary-button text-xs">
                 Save Transaction
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* EDIT TRANSACTION MODAL */}
+      {editingTx && editForm && (
+        <div className="modal-backdrop">
+          <form className="modal-card" onSubmit={handleUpdate}>
+            <div className="modal-header">
+              <h2>Edit Transaction</h2>
+              <button type="button" onClick={closeEdit} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="form-grid">
+              <div>
+                <label className="form-label">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={editForm.date}
+                  onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Type</label>
+                <select
+                  value={editForm.type}
+                  onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}
+                  className="form-input"
+                >
+                  <option value="Expense">Expense</option>
+                  <option value="Income">Income</option>
+                </select>
+              </div>
+              <div className="form-full">
+                <label className="form-label">Description / Narration</label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.description}
+                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={editForm.amount}
+                  onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Category</label>
+                <input
+                  type="text"
+                  value={editForm.category}
+                  onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Merchant (Optional)</label>
+                <input
+                  type="text"
+                  value={editForm.merchant}
+                  onChange={(e) => setEditForm({ ...editForm, merchant: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+              <div>
+                <label className="form-label">Payment Method</label>
+                <select
+                  value={editForm.payment_method}
+                  onChange={(e) => setEditForm({ ...editForm, payment_method: e.target.value })}
+                  className="form-input"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="Debit/Credit Card">Debit/Credit Card</option>
+                  <option value="Net Banking">Net Banking</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div className="form-full">
+                <label className="form-label">Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                  className="form-input"
+                />
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" onClick={closeEdit} className="secondary-button text-xs">
+                Cancel
+              </button>
+              <button type="submit" disabled={savingEdit} className="primary-button text-xs">
+                {savingEdit ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>

@@ -104,6 +104,7 @@ def simulate_what_if(
 ) -> WhatIfSimulationResponse:
     summary = calculate_dashboard_summary(db, user)
     monthly_history = summary["monthly"]
+    income_source = "user_provided" if payload.monthly_income is not None else "recorded_average"
     if payload.monthly_income is None and not monthly_history:
         raise HTTPException(
             status_code=422,
@@ -190,6 +191,7 @@ def simulate_what_if(
         months_to_reach_target=months_to_target,
         purchase_affordability_verdict=verdict,
         projected_balance_timeline=timeline,
+        income_source=income_source,
     )
 
 

@@ -67,3 +67,4 @@ class WhatIfSimulationResponse(BaseModel):
     months_to_reach_target: Optional[float]
     purchase_affordability_verdict: str
     projected_balance_timeline: list[ProjectedBalance]
+    income_source: str = "recorded_average"
