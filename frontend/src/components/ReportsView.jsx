@@ -257,7 +257,11 @@ export default function ReportsView() {
                 {(recurring?.items || []).slice(0, 5).map((item, i) => (
                   <div key={i} className="feature-bar">
                     <div className="flex justify-between text-xs">
-                      <span className="font-semibold text-slate-800">{item.merchant}</span>
+                      <span className="font-semibold text-slate-800">
+                        {item.merchant}
+                        {item.status === 'confirmed' && <span className="badge income text-[9px] ml-1.5">Confirmed</span>}
+                        {item.status === 'dismissed' && <span className="badge warning text-[9px] ml-1.5">Dismissed</span>}
+                      </span>
                       <span className="text-slate-500">
                         ~{currency.format(Number(item.average_amount || 0))}/{String(item.frequency || '').toLowerCase()} · next ~{item.next_expected_date}
                       </span>

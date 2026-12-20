@@ -11,6 +11,23 @@ export default function InsightsView() {
   const [insights, setInsights] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [markingKey, setMarkingKey] = useState(null);
+
+  const handleRecurringMark = async (payment, status) => {
+    if (!payment.key || markingKey) return;
+    setMarkingKey(payment.key);
+    try {
+      await api.post('/analytics/recurring/marks', { key: payment.key, status });
+      setRecurringPayments((prev) => prev ? {
+        ...prev,
+        items: prev.items.map((p) => (p.key === payment.key ? { ...p, status: status === 'cleared' ? null : status } : p)),
+      } : prev);
+    } catch (err) {
+      setError(formatApiError(err, 'Could not save this preference.'));
+    } finally {
+      setMarkingKey(null);
+    }
+  };
 
   useEffect(() => {
     api.get('/insights/summary')
@@ -165,6 +182,51 @@ export default function InsightsView() {
                   {currency.format(Number(payment.average_amount))}
                 </strong>
                 <span className="text-[11px] text-slate-400">Typical payment</span>
+                {payment.key && (
+                  <div className="mt-1.5 flex items-center justify-end gap-1.5">
+                    {payment.status === 'confirmed' ? (
+                      <>
+                        <span className="badge income text-[9px]">Confirmed</span>
+                        <button
+                          onClick={() => handleRecurringMark(payment, 'cleared')}
+                          disabled={markingKey === payment.key}
+                          className="text-[10px] text-slate-400 hover:text-slate-600 underline"
+                        >
+                          undo
+                        </button>
+                      </>
+                    ) : payment.status === 'dismissed' ? (
+                      <>
+                        <span className="badge warning text-[9px]">Dismissed</span>
+                        <button
+                          onClick={() => handleRecurringMark(payment, 'cleared')}
+                          disabled={markingKey === payment.key}
+                          className="text-[10px] text-slate-400 hover:text-slate-600 underline"
+                        >
+                          undo
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => handleRecurringMark(payment, 'confirmed')}
+                          disabled={markingKey === payment.key}
+                          className="text-[10px] font-semibold text-emerald-600 hover:underline"
+                        >
+                          Confirm
+                        </button>
+                        <span className="text-slate-300">·</span>
+                        <button
+                          onClick={() => handleRecurringMark(payment, 'dismissed')}
+                          disabled={markingKey === payment.key}
+                          className="text-[10px] font-semibold text-slate-500 hover:underline"
+                        >
+                          Not recurring
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ))}

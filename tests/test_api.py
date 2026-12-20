@@ -845,3 +845,47 @@ def test_alert_preferences_crud_and_disable(client):
     client.put("/api/alerts/preferences", json={"alerts_enabled": True, "budget_threshold_pct": 85})
     alerts = client.get("/api/alerts").json()
     assert any(a["alert_type"] == "budget_threshold" for a in alerts)
+
+
+def test_recurring_payment_marks(client):
+    email = f"recurring_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Recurring User"})
+
+    base = date(2026, 1, 5)
+    for i in range(3):
+        tx_date = base + timedelta(days=30 * i)
+        client.post("/api/transactions", json={
+            "date": tx_date.isoformat(),
+            "description": "Netflix subscription",
+            "amount": 649,
+            "type": "Expense",
+            "category": "Entertainment",
+            "merchant": "Netflix",
+        })
+
+    recurring = client.get("/api/analytics/recurring").json()
+    assert recurring["available"] is True
+    item = next((i for i in recurring["items"] if i["merchant"] == "Netflix"), None)
+    assert item is not None
+    assert item["status"] is None
+    assert item["key"]
+
+    marked = client.post("/api/analytics/recurring/marks", json={"key": item["key"], "status": "confirmed"})
+    assert marked.status_code == 200
+
+    recurring = client.get("/api/analytics/recurring").json()
+    item = next(i for i in recurring["items"] if i["key"] == item["key"])
+    assert item["status"] == "confirmed"
+
+    # Summary endpoint carries the same marks
+    summary = client.get("/api/insights/summary").json()
+    summary_item = next(i for i in summary["recurring_payments"]["items"] if i["key"] == item["key"])
+    assert summary_item["status"] == "confirmed"
+
+    cleared = client.post("/api/analytics/recurring/marks", json={"key": item["key"], "status": "cleared"})
+    assert cleared.status_code == 200
+    recurring = client.get("/api/analytics/recurring").json()
+    item = next(i for i in recurring["items"] if i["key"] == item["key"])
+    assert item["status"] is None
+
+    assert client.post("/api/analytics/recurring/marks", json={"key": "x", "status": "bogus"}).status_code == 422

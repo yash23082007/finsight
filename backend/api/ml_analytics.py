@@ -4,15 +4,25 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.core.deps import current_user, get_db
+from backend.core.deps import current_user, get_db, store
+from backend.services.analytics_service import (
+    annotate_recurring_items,
+    detect_spending_anomalies,
+    user_recurring_marks,
+)
 from backend.services.data_service import dataframe_for
-from backend.services.analytics_service import detect_spending_anomalies
 from src.analytics.recurring import RecurringPaymentDetector
 from src.database.models import User
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+
+
+class RecurringMarkRequest(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+    status: str = Field(pattern="^(confirmed|dismissed|cleared)$")
 
 
 @router.get("/recurring")
@@ -21,14 +31,34 @@ def detect_recurring_payments(
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
     candidates = RecurringPaymentDetector.detect(dataframe_for(db, user))
+    items = annotate_recurring_items(candidates, user_recurring_marks(user))
     return {
-        "available": bool(candidates),
-        "items": candidates,
+        "available": bool(items),
+        "items": items,
         "message": (
             "Candidates are based on at least three expenses with regular intervals and stable amounts. "
             "They are estimates, not confirmed subscriptions or bills."
         ),
     }
+
+
+@router.post("/recurring/marks")
+def mark_recurring_payment(
+    payload: RecurringMarkRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    marks = dict(user_recurring_marks(user))
+    if payload.status == "cleared":
+        marks.pop(payload.key, None)
+    else:
+        marks[payload.key] = payload.status
+    if store.mongo:
+        store.mongo.update_user_recurring_marks(user["id"], marks)
+    else:
+        user.recurring_marks = dict(marks)
+        db.commit()
+    return {"key": payload.key, "status": payload.status}
 
 
 @router.get("/anomalies")

@@ -52,6 +52,26 @@ def detect_spending_anomalies(frame: pd.DataFrame) -> list[dict[str, Any]]:
     return anomalies[:10]
 
 
+def recurring_candidate_key(item: dict[str, Any]) -> str:
+    merchant = str(item.get("merchant", "")).strip().casefold()
+    frequency = str(item.get("frequency", "")).strip().casefold()
+    amount = str(item.get("average_amount", "")).strip()
+    return f"{merchant}|{frequency}|{amount}"
+
+
+def user_recurring_marks(user: Any) -> dict[str, Any]:
+    raw = user.get("recurring_marks") if isinstance(user, dict) else getattr(user, "recurring_marks", None)
+    return raw if isinstance(raw, dict) else {}
+
+
+def annotate_recurring_items(items: list[dict[str, Any]], marks: dict[str, Any]) -> list[dict[str, Any]]:
+    annotated = []
+    for item in items:
+        key = recurring_candidate_key(item)
+        annotated.append({**item, "key": key, "status": marks.get(key)})
+    return annotated
+
+
 def build_insights_summary(frame: pd.DataFrame) -> dict[str, Any]:
     recurring = RecurringPaymentDetector.detect(frame)
     return {

@@ -8,7 +8,11 @@ from sqlalchemy.orm import Session
 from backend.core.deps import current_user, get_db
 from backend.services.data_service import dataframe_for
 from backend.services.summary_service import calculate_dashboard_summary
-from backend.services.analytics_service import build_insights_summary
+from backend.services.analytics_service import (
+    annotate_recurring_items,
+    build_insights_summary,
+    user_recurring_marks,
+)
 from src.analytics.health_score import HealthScoreCalculator
 from src.analytics.insights import InsightEngine
 from src.database.models import User
@@ -97,4 +101,9 @@ def insights(db: Session = Depends(get_db), user: User = Depends(current_user)) 
 
 @router.get("/insights/summary")
 def insights_summary(db: Session = Depends(get_db), user: User = Depends(current_user)) -> dict[str, Any]:
-    return build_insights_summary(dataframe_for(db, user))
+    summary = build_insights_summary(dataframe_for(db, user))
+    marks = user_recurring_marks(user)
+    summary["recurring_payments"]["items"] = annotate_recurring_items(
+        summary["recurring_payments"]["items"], marks
+    )
+    return summary

@@ -275,6 +275,9 @@ class MongoStore:
     def update_user_alert_prefs(self, user_id: int, prefs: dict[str, Any]) -> None:
         self.users.update_one({"id": user_id}, {"$set": {"alert_prefs": prefs}})
 
+    def update_user_recurring_marks(self, user_id: int, marks: dict[str, Any]) -> None:
+        self.users.update_one({"id": user_id}, {"$set": {"recurring_marks": marks}})
+
     def mark_alert_read(self, alert_id: int, user_id: int) -> None:
         self.alerts.update_one(
             {"id": alert_id, "user_id": user_id},
