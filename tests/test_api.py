@@ -889,3 +889,39 @@ def test_recurring_payment_marks(client):
     assert item["status"] is None
 
     assert client.post("/api/analytics/recurring/marks", json={"key": "x", "status": "bogus"}).status_code == 422
+
+
+def test_anomaly_dismissal(client):
+    email = f"anom_{uuid.uuid4().hex[:8]}@example.com"
+    client.post("/api/auth/signup", json={"email": email, "password": "StrongPassword123!", "name": "Anomaly User"})
+
+    base = date(2026, 3, 1)
+    amounts = [100, 120, 110, 5000]
+    created_ids = []
+    for i, amount in enumerate(amounts):
+        res = client.post("/api/transactions", json={
+            "date": (base + timedelta(days=i)).isoformat(),
+            "description": f"Shopping run {i}",
+            "amount": amount,
+            "type": "Expense",
+            "category": "Shopping",
+        })
+        created_ids.append(res.json()["id"])
+
+    anomalies = client.get("/api/analytics/anomalies").json()
+    flagged = [a for a in anomalies if a["id"] == created_ids[3]]
+    assert flagged, "expected the ₹5,000 transaction to be flagged"
+
+    dismiss = client.post("/api/analytics/anomalies/dismissal", json={"transaction_id": created_ids[3], "dismissed": True})
+    assert dismiss.status_code == 200
+    anomalies = client.get("/api/analytics/anomalies").json()
+    assert all(a["id"] != created_ids[3] for a in anomalies)
+
+    # Dismissed flags stay hidden in the insights summary too
+    summary = client.get("/api/insights/summary").json()
+    assert all(a["id"] != created_ids[3] for a in summary["anomalies"])
+
+    # Restore brings the flag back
+    client.post("/api/analytics/anomalies/dismissal", json={"transaction_id": created_ids[3], "dismissed": False})
+    anomalies = client.get("/api/analytics/anomalies").json()
+    assert any(a["id"] == created_ids[3] for a in anomalies)

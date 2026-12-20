@@ -72,6 +72,19 @@ def annotate_recurring_items(items: list[dict[str, Any]], marks: dict[str, Any])
     return annotated
 
 
+def user_anomaly_dismissals(user: Any) -> set[str]:
+    raw = user.get("anomaly_dismissals") if isinstance(user, dict) else getattr(user, "anomaly_dismissals", None)
+    if not isinstance(raw, dict):
+        return set()
+    return {str(key) for key, value in raw.items() if value}
+
+
+def filter_dismissed_anomalies(items: list[dict[str, Any]], dismissals: set[str]) -> list[dict[str, Any]]:
+    if not dismissals:
+        return items
+    return [item for item in items if str(item.get("id")) not in dismissals]
+
+
 def build_insights_summary(frame: pd.DataFrame) -> dict[str, Any]:
     recurring = RecurringPaymentDetector.detect(frame)
     return {

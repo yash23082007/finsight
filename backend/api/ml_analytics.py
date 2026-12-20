@@ -11,6 +11,8 @@ from backend.core.deps import current_user, get_db, store
 from backend.services.analytics_service import (
     annotate_recurring_items,
     detect_spending_anomalies,
+    filter_dismissed_anomalies,
+    user_anomaly_dismissals,
     user_recurring_marks,
 )
 from backend.services.data_service import dataframe_for
@@ -23,6 +25,11 @@ router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 class RecurringMarkRequest(BaseModel):
     key: str = Field(min_length=1, max_length=300)
     status: str = Field(pattern="^(confirmed|dismissed|cleared)$")
+
+
+class AnomalyDismissalRequest(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=100)
+    dismissed: bool = True
 
 
 @router.get("/recurring")
@@ -61,12 +68,33 @@ def mark_recurring_payment(
     return {"key": payload.key, "status": payload.status}
 
 
+@router.post("/anomalies/dismissal")
+def dismiss_anomaly(
+    payload: AnomalyDismissalRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    raw = user.get("anomaly_dismissals") if isinstance(user, dict) else getattr(user, "anomaly_dismissals", None)
+    dismissals = dict(raw) if isinstance(raw, dict) else {}
+    if payload.dismissed:
+        dismissals[payload.transaction_id] = True
+    else:
+        dismissals.pop(payload.transaction_id, None)
+    if store.mongo:
+        store.mongo.update_user_anomaly_dismissals(user["id"], dismissals)
+    else:
+        user.anomaly_dismissals = dismissals
+        db.commit()
+    return {"transaction_id": payload.transaction_id, "dismissed": payload.dismissed}
+
+
 @router.get("/anomalies")
 def detect_anomalies(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> list[dict[str, Any]]:
-    return detect_spending_anomalies(dataframe_for(db, user))
+    anomalies = detect_spending_anomalies(dataframe_for(db, user))
+    return filter_dismissed_anomalies(anomalies, user_anomaly_dismissals(user))
 
 
 @router.get("/forecast")

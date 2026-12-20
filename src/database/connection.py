@@ -62,6 +62,8 @@ def init_db():
                 connection.exec_driver_sql("ALTER TABLE users ADD COLUMN alert_prefs JSON")
             if "recurring_marks" not in user_cols:
                 connection.exec_driver_sql("ALTER TABLE users ADD COLUMN recurring_marks JSON")
+            if "anomaly_dismissals" not in user_cols:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN anomaly_dismissals JSON")
 
             # Upgrade transactions table columns
             tx_cols = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(transactions)")}

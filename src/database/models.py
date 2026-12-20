@@ -31,6 +31,7 @@ class User(Base):
     sessions_valid_after = Column(Integer, nullable=True)
     alert_prefs = Column(JSON, nullable=True)
     recurring_marks = Column(JSON, nullable=True)
+    anomaly_dismissals = Column(JSON, nullable=True)
 
 
 class Transaction(Base):

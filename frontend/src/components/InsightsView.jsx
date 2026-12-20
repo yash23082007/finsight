@@ -12,6 +12,20 @@ export default function InsightsView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [markingKey, setMarkingKey] = useState(null);
+  const [dismissingId, setDismissingId] = useState(null);
+
+  const handleDismissAnomaly = async (anom) => {
+    if (dismissingId) return;
+    setDismissingId(anom.id);
+    try {
+      await api.post('/analytics/anomalies/dismissal', { transaction_id: anom.id, dismissed: true });
+      setAnomalies((prev) => prev.filter((a) => a.id !== anom.id));
+    } catch (err) {
+      setError(formatApiError(err, 'Could not dismiss this flag.'));
+    } finally {
+      setDismissingId(null);
+    }
+  };
 
   const handleRecurringMark = async (payment, status) => {
     if (!payment.key || markingKey) return;
@@ -137,9 +151,19 @@ export default function InsightsView() {
                 <div className="text-[11px] text-slate-400">Date: {anom.date}</div>
               </div>
 
-              <div className="text-right">
-                <div className="text-base font-extrabold text-slate-900">{currency.format(anom.amount)}</div>
-                <div className="text-[11px] text-slate-500">Typical: ~{currency.format(anom.expected_average)}</div>
+              <div className="flex items-center gap-4">
+                <div className="text-right">
+                  <div className="text-base font-extrabold text-slate-900">{currency.format(anom.amount)}</div>
+                  <div className="text-[11px] text-slate-500">Typical: ~{currency.format(anom.expected_average)}</div>
+                </div>
+                <button
+                  onClick={() => handleDismissAnomaly(anom)}
+                  disabled={dismissingId === anom.id}
+                  className="text-[10px] font-semibold text-slate-400 hover:text-slate-600 underline whitespace-nowrap"
+                  title="Dismiss this flag — it will not be shown again unless the transaction changes"
+                >
+                  {dismissingId === anom.id ? 'Dismissing…' : 'Dismiss flag'}
+                </button>
               </div>
             </div>
           ))}

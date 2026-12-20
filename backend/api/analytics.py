@@ -11,6 +11,8 @@ from backend.services.summary_service import calculate_dashboard_summary
 from backend.services.analytics_service import (
     annotate_recurring_items,
     build_insights_summary,
+    filter_dismissed_anomalies,
+    user_anomaly_dismissals,
     user_recurring_marks,
 )
 from src.analytics.health_score import HealthScoreCalculator
@@ -106,4 +108,5 @@ def insights_summary(db: Session = Depends(get_db), user: User = Depends(current
     summary["recurring_payments"]["items"] = annotate_recurring_items(
         summary["recurring_payments"]["items"], marks
     )
+    summary["anomalies"] = filter_dismissed_anomalies(summary["anomalies"], user_anomaly_dismissals(user))
     return summary
