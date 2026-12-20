@@ -16,6 +16,8 @@ const shiftMonth = (key, delta) => {
   const d = new Date(y, m - 1 + delta, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
+const FIXED_CATEGORIES = new Set(['rent', 'utilities', 'insurance', 'subscriptions', 'emi', 'loan', 'loan repayment']);
+
 const monthLabel = (key) => {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
@@ -84,6 +86,12 @@ export default function ReportsView() {
       return { ...b, limit, spent, pct: limit > 0 ? Math.round((spent / limit) * 100) : 0, over: spent > limit };
     });
 
+    const fixedTotal = byCategory
+      .filter((c) => FIXED_CATEGORIES.has(c.name.trim().toLowerCase()))
+      .reduce((s, c) => s + c.value, 0);
+    const flexibleTotal = Math.max(0, expenses - fixedTotal);
+    const fixedShare = expenses > 0 ? Math.round((fixedTotal / expenses) * 100) : null;
+
     const largest = [...monthTx].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)).slice(0, 5);
 
     const actions = [];
@@ -97,6 +105,7 @@ export default function ReportsView() {
     return {
       monthTx, prevMonth, income, expenses, savingsRate, prevSavingsRate,
       prevIncome, prevExpenses, byCategory, prevByCategory, budgetRows, largest,
+      fixedTotal, flexibleTotal, fixedShare,
       actions: actions.slice(0, 3),
     };
   }, [transactions, budgets, goals, recurring, selectedMonth]);
@@ -247,6 +256,40 @@ export default function ReportsView() {
                   {!goals.length && <p className="empty-state">No savings goals yet.</p>}
                 </div>
               </div>
+
+              {review.expenses > 0 && (
+                <div className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Fixed vs flexible spending</h2>
+                      <p>Estimated from category names — correct categories for better accuracy</p>
+                    </div>
+                  </div>
+                  <div className="space-y-3 mt-3">
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="font-semibold text-slate-800">Fixed obligations</span>
+                        <span className="text-slate-500">{currency.format(review.fixedTotal)} · {review.fixedShare}%</span>
+                      </div>
+                      <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                        <div className="h-full rounded-full bg-indigo-400" style={{ width: `${review.fixedShare}%` }} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="font-semibold text-slate-800">Flexible spending</span>
+                        <span className="text-slate-500">{currency.format(review.flexibleTotal)} · {100 - review.fixedShare}%</span>
+                      </div>
+                      <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${100 - review.fixedShare}%` }} />
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      Rent, utilities, insurance, subscriptions, and loan payments count as fixed. Everything else is treated as flexible — an estimate, not financial advice.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
