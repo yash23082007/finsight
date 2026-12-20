@@ -114,6 +114,10 @@ def get_cashflow_forecast(
     frame = frame.copy()
     frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
     frame = frame.dropna(subset=["date"])
+    # Mongo-backed frames carry Decimal amounts (object dtype); coerce so
+    # groupby aggregations like mean()/std() work on both backends.
+    frame["amount"] = pd.to_numeric(frame["amount"], errors="coerce")
+    frame = frame.dropna(subset=["amount"])
     if frame.empty:
         return {
             "available": False,
