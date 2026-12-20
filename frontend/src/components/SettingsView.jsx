@@ -9,6 +9,11 @@ export default function SettingsView({ user, onLogout }) {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMessage, setPwMessage] = useState('');
+  const [pwError, setPwError] = useState('');
 
   useEffect(() => {
     if (user?.role !== 'admin') return;
@@ -26,6 +31,25 @@ export default function SettingsView({ user, onLogout }) {
     } catch (err) {
       setDeleteError(formatApiError(err, 'Could not delete account. Check your password and try again.'));
       setDeleteBusy(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    setPwBusy(true);
+    setPwMessage('');
+    setPwError('');
+    try {
+      const res = await api.post('/auth/change-password', {
+        current_password: pwCurrent,
+        new_password: pwNew,
+      });
+      setPwMessage(res.data?.message || 'Password updated. Please sign in again.');
+      setPwCurrent('');
+      setPwNew('');
+    } catch (err) {
+      setPwError(formatApiError(err, 'Could not change password. Check your current password and try again.'));
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -104,6 +128,42 @@ export default function SettingsView({ user, onLogout }) {
             <a href="#/terms" className="text-button">Terms of Service</a>
             <a href="#/support" className="text-button">Support &amp; Help</a>
           </p>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Change password</h2>
+            <p>Changing your password signs out every device, including this one.</p>
+          </div>
+        </div>
+        <div className="space-y-3 max-w-md text-xs">
+          <input
+            type="password"
+            autoComplete="current-password"
+            placeholder="Current password"
+            value={pwCurrent}
+            onChange={(event) => setPwCurrent(event.target.value)}
+            className="w-full"
+          />
+          <input
+            type="password"
+            autoComplete="new-password"
+            placeholder="New password (min 10 chars, upper, lower, number)"
+            value={pwNew}
+            onChange={(event) => setPwNew(event.target.value)}
+            className="w-full"
+          />
+          {pwMessage && <p className="form-success text-xs" role="status">{pwMessage}</p>}
+          {pwError && <p className="form-error text-xs" role="alert">{pwError}</p>}
+          <button
+            onClick={handleChangePassword}
+            disabled={pwBusy || !pwCurrent || pwNew.length < 10}
+            className="secondary-button text-xs"
+          >
+            {pwBusy ? 'Updating...' : 'Update password'}
+          </button>
         </div>
       </div>
 

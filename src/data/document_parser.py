@@ -201,10 +201,21 @@ class DocumentParser:
         """Extract transactions from PDF statement text."""
         reader = PdfReader(io.BytesIO(content))
         all_text = ""
+        pages_with_text = 0
         for page in reader.pages:
             text = page.extract_text()
-            if text:
+            if text and text.strip():
+                pages_with_text += 1
                 all_text += text + "\n"
+
+        # Image-only/scanned PDFs yield no selectable text — say so explicitly
+        # instead of failing later with a misleading "no rows" error.
+        if not all_text.strip() or (len(reader.pages) > 0 and pages_with_text == 0):
+            raise ValueError(
+                "This PDF appears to be a scanned image or contains no selectable text. "
+                "FinSight cannot read scanned documents yet — export a text-based statement "
+                "from your bank or use CSV/Excel instead."
+            )
 
         lines = [line.strip() for line in all_text.splitlines() if line.strip()]
         records = []
@@ -243,7 +254,11 @@ class DocumentParser:
                 })
 
         if not records:
-            raise ValueError("No transaction rows could be automatically extracted from the uploaded PDF statement.")
+            raise ValueError(
+                "No transaction rows could be automatically extracted from the uploaded PDF. "
+                "The file has selectable text, but its layout does not match a supported "
+                "statement format — try CSV or Excel export instead."
+            )
 
         return pd.DataFrame(records)
 

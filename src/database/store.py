@@ -30,6 +30,7 @@ class MongoStore:
         self.alerts = self.database.alerts
         self.plans = self.database.plans
         self.import_batches = self.database.import_batches
+        self.auth_attempts = self.database.auth_attempts
         self._indexes_ready = False
 
     @staticmethod
@@ -69,6 +70,8 @@ class MongoStore:
             )
             self.plans.create_index("code", unique=True)
             self.import_batches.create_index([("user_id", 1), ("created_at", -1)])
+            self.auth_attempts.create_index([("key", 1), ("ts", 1)])
+            self.auth_attempts.create_index("ts", expireAfterSeconds=3600)
             self._indexes_ready = True
 
     def seed_plans(self, plans: tuple[dict[str, Any], ...]) -> None:
@@ -106,10 +109,27 @@ class MongoStore:
     def revoke_sessions(self, user_id: int) -> None:
         self.users.update_one({"id": user_id}, {"$set": {"sessions_valid_after": int(time.time())}})
 
+    def record_auth_failure(self, bucket_key: str, timestamp: float) -> None:
+        self.auth_attempts.insert_one({"key": bucket_key, "ts": timestamp})
+
+    def recent_auth_failures(self, bucket_key: str, since: float) -> list[float]:
+        cursor = self.auth_attempts.find({"key": bucket_key, "ts": {"$gte": since}}, {"ts": 1, "_id": 0})
+        return [doc["ts"] for doc in cursor]
+
+    def clear_auth_failures(self, bucket_key: str) -> None:
+        self.auth_attempts.delete_many({"key": bucket_key})
+
+    def clear_all_auth_failures(self) -> None:
+        self.auth_attempts.delete_many({})
+
     def delete_user(self, user_id: int) -> None:
         for collection in (self.transactions, self.budgets, self.goals, self.alerts):
             collection.delete_many({"user_id": user_id})
         self.users.delete_one({"id": user_id})
+
+    def update_user_password(self, user_id: int, password_hash: str) -> bool:
+        result = self.users.update_one({"id": user_id}, {"$set": {"password_hash": password_hash}})
+        return result.matched_count > 0
 
     def create_user(self, email: str, name: str, password_hash: str) -> dict[str, Any]:
         document = {"id": self._next_id("users"), "email": email, "name": name, "password_hash": password_hash}

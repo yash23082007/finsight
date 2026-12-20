@@ -27,11 +27,11 @@ FinSight is an India-first personal finance application for recording transactio
 - Forecasting requires at least three recorded months. Results depend on the transactions provided and should not be treated as guaranteed predictions.
 - Multi-currency accounting is not implemented; the product is INR-oriented.
 - Plan names, prices (stored in paise), feature descriptions, and entitlements come from the database-backed catalog. Paid plans remain previews: checkout, verified provider webhooks, paid reports, and family accounts are not implemented, and paid plans are not purchasable.
-- Authentication applies a 10-failure-per-15-minute limiter per client address and endpoint. The limiter is in process memory, so multi-worker deployments need a shared store such as Redis.
+- Authentication applies a 10-failure-per-15-minute limiter per client address and endpoint. Failures are persisted in the app database, so the window is shared across workers and survives restarts; an in-memory fallback is used only if the store is unreachable.
 - Sessions are stateless signed cookies with a 30-day expiry. Logout and account deletion revoke sessions server-side via a per-user revocation marker; a token copied before revocation stays valid only until expiry or secret rotation.
 - Signup still returns HTTP 409 for a duplicate address. Its message is generic, but the status code can still reveal that an address is registered until an email-verification flow exists.
 - MongoDB is the production store and supports transactions, budgets, goals, alerts, import batches with rollback, and user preferences. The relational (SQLite/PostgreSQL) path is retained for development and tests.
-- Docker and production observability are not configured.
+- A multi-stage `Dockerfile` and `.dockerignore` build the frontend and serve the API + static UI in one container. API requests are logged with method, path, status, and duration; unhandled exceptions return a generic 500 and are logged server-side.
 
 ## Technology
 

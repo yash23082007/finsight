@@ -3,13 +3,20 @@ from __future__ import annotations
 from collections import OrderedDict, deque
 from hashlib import sha256
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 
 from fastapi import HTTPException, Request
 
 
 class AuthAttemptLimiter:
-    """Thread-safe per-process failure window for authentication endpoints."""
+    """Failure window for authentication endpoints.
+
+    Failures are persisted to the app database (Mongo ``auth_attempts``
+    collection or the ``auth_attempts`` SQL table) so the window survives
+    restarts and is shared across workers. In-memory buckets remain as a
+    fallback when the store is unavailable, and for callers that pass an
+    explicit ``now`` value (unit tests).
+    """
 
     def __init__(self, max_attempts: int = 10, window_seconds: int = 900, max_keys: int = 10_000):
         self.max_attempts = max_attempts
@@ -21,6 +28,39 @@ class AuthAttemptLimiter:
     @staticmethod
     def _key(client_address: str, action: str) -> str:
         return sha256(f"{action}:{client_address}".encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _store():
+        try:
+            from backend.core.deps import store
+
+            return store
+        except Exception:
+            return None
+
+    def _persistent_failures(self, bucket_key: str) -> list[float] | None:
+        """Wall-clock failure timestamps within the window, or None if unavailable."""
+        store = self._store()
+        if store is None:
+            return None
+        since = time() - self.window_seconds
+        try:
+            if store.mongo is not None:
+                return store.mongo.recent_auth_failures(bucket_key, since)
+            from src.database.models import AuthAttempt
+
+            session = store.session()
+            try:
+                rows = (
+                    session.query(AuthAttempt.attempted_at)
+                    .filter(AuthAttempt.bucket_key == bucket_key, AuthAttempt.attempted_at >= since)
+                    .all()
+                )
+                return [row[0] for row in rows]
+            finally:
+                session.close()
+        except Exception:
+            return None
 
     def _active_failures(self, key: str, now: float) -> deque[float]:
         failures = self._failures.get(key, deque())
@@ -35,8 +75,21 @@ class AuthAttemptLimiter:
         return failures
 
     def check(self, client_address: str, action: str, now: float | None = None) -> None:
-        current = monotonic() if now is None else now
         key = self._key(client_address, action)
+        if now is None:
+            failures = self._persistent_failures(key)
+            if failures is not None:
+                failures.sort()
+                if len(failures) >= self.max_attempts:
+                    retry_after = max(1, int(self.window_seconds - (time() - failures[0])))
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Too many authentication attempts. Wait before trying again.",
+                        headers={"Retry-After": str(retry_after)},
+                    )
+                return
+            now = monotonic()
+        current = now
         with self._lock:
             failures = self._active_failures(key, current)
             if len(failures) >= self.max_attempts:
@@ -48,8 +101,27 @@ class AuthAttemptLimiter:
                 )
 
     def record_failure(self, client_address: str, action: str, now: float | None = None) -> None:
-        current = monotonic() if now is None else now
         key = self._key(client_address, action)
+        if now is None:
+            store = self._store()
+            if store is not None:
+                try:
+                    if store.mongo is not None:
+                        store.mongo.record_auth_failure(key, time())
+                    else:
+                        from src.database.models import AuthAttempt
+
+                        session = store.session()
+                        try:
+                            session.add(AuthAttempt(bucket_key=key, attempted_at=time()))
+                            session.commit()
+                        finally:
+                            session.close()
+                    return
+                except Exception:
+                    pass
+            now = monotonic()
+        current = now
         with self._lock:
             failures = self._active_failures(key, current)
             if not failures and key not in self._failures and len(self._failures) >= self.max_keys:
@@ -60,11 +132,43 @@ class AuthAttemptLimiter:
 
     def clear(self, client_address: str, action: str) -> None:
         key = self._key(client_address, action)
+        store = self._store()
+        if store is not None:
+            try:
+                if store.mongo is not None:
+                    store.mongo.clear_auth_failures(key)
+                else:
+                    from src.database.models import AuthAttempt
+
+                    session = store.session()
+                    try:
+                        session.query(AuthAttempt).filter(AuthAttempt.bucket_key == key).delete()
+                        session.commit()
+                    finally:
+                        session.close()
+            except Exception:
+                pass
         with self._lock:
             self._failures.pop(key, None)
 
     def reset(self) -> None:
-        """Clear the in-memory window; useful for isolated tests and app restarts."""
+        """Clear both the in-memory window and persisted failures; used by tests."""
+        store = self._store()
+        if store is not None:
+            try:
+                if store.mongo is not None:
+                    store.mongo.clear_all_auth_failures()
+                else:
+                    from src.database.models import AuthAttempt
+
+                    session = store.session()
+                    try:
+                        session.query(AuthAttempt).delete()
+                        session.commit()
+                    finally:
+                        session.close()
+            except Exception:
+                pass
         with self._lock:
             self._failures.clear()
 

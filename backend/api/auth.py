@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from backend.core.auth_rate_limit import auth_attempt_limiter, request_client_address
 from backend.core.deps import current_user, get_db, store
 from backend.core.security import auth_secret, make_token, password_hash, password_matches, set_auth_cookie
-from backend.schemas.auth import AccountDeletePayload, AuthPayload, AuthResponse, UserResponse
+from backend.schemas.auth import AccountDeletePayload, AuthPayload, AuthResponse, PasswordChangeRequest, UserResponse
 from src.database.models import (
     Alert,
     Budget,
@@ -148,3 +148,35 @@ def me(user: User = Depends(current_user)) -> UserResponse:
     if isinstance(user, dict):
         return UserResponse(**{key: user.get(key) for key in ("id", "email", "name")})
     return UserResponse.model_validate(user, from_attributes=True)
+
+
+@router.post("/change-password")
+def change_password(
+    payload: PasswordChangeRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    """Change the account password and revoke every existing session."""
+    if payload.new_password != payload.new_password.strip():
+        raise HTTPException(status_code=422, detail="Password must not have leading or trailing spaces")
+    if not any(char.isupper() for char in payload.new_password) or not any(char.islower() for char in payload.new_password) or not any(char.isdigit() for char in payload.new_password):
+        raise HTTPException(status_code=422, detail="Password must contain an uppercase letter, a lowercase letter, and a number")
+
+    user_id = user["id"] if isinstance(user, dict) else user.id
+    stored_hash = user.get("password_hash") if isinstance(user, dict) else user.password_hash
+    if not password_matches(payload.current_password, stored_hash):
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+
+    new_hash = password_hash(payload.new_password)
+    if store.mongo:
+        if not store.mongo.update_user_password(int(user_id), new_hash):
+            raise HTTPException(status_code=404, detail="User not found")
+        store.mongo.revoke_sessions(int(user_id))
+    elif db is not None:
+        record = db.get(User, int(user_id))
+        if record is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        record.password_hash = new_hash
+        record.sessions_valid_after = int(time.time())
+        db.commit()
+    return {"message": "Password updated. Please sign in again."}

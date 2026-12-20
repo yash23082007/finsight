@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     Index,
@@ -155,3 +156,11 @@ class ImportBatch(Base):
     duplicate_records = Column(Integer, default=0, nullable=False)
     status = Column(String, default="completed", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
+
+
+class AuthAttempt(Base):
+    __tablename__ = "auth_attempts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    bucket_key = Column(String(64), nullable=False, index=True)
+    attempted_at = Column(Float, nullable=False)

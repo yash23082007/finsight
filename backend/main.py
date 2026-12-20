@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
 import os
+import time
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api.ai import router as ai_router
@@ -70,6 +74,43 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+request_logger = logging.getLogger("finsight.api")
+
+
+@app.middleware("http")
+async def request_logging(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        request_logger.exception(
+            "unhandled_request_error method=%s path=%s",
+            request.method,
+            request.url.path,
+        )
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    if response.status_code >= 500 or request.url.path.startswith("/api/"):
+        request_logger.info(
+            "request method=%s path=%s status=%s duration_ms=%s",
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    request_logger.exception(
+        "unhandled_exception method=%s path=%s",
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 def initialize_database() -> None:
