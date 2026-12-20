@@ -7,6 +7,7 @@ import BudgetView from './components/BudgetView';
 import ForecastView from './components/ForecastView';
 import GoalsView from './components/GoalsView';
 import InsightsView from './components/InsightsView';
+import PublicPage, { LEGAL_PAGES } from './components/LegalPages';
 import NotificationsView from './components/NotificationsView';
 import ReportsView from './components/ReportsView';
 import SettingsView from './components/SettingsView';
@@ -62,6 +63,7 @@ function Root() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [authError, setAuthError] = useState(false);
+  const location = useLocation();
 
   useEffect(() => {
     api.get('/auth/me').then((response) => setUser(response.data)).catch((error) => {
@@ -70,6 +72,7 @@ function Root() {
     }).finally(() => setChecking(false));
   }, []);
 
+  if (LEGAL_PAGES[location.pathname]) return <PublicPage page={location.pathname} />;
   if (checking) return <div className="auth-shell"><div className="auth-card"><div className="brand"><span className="brand-mark">F</span><span>finsight</span></div><p>Loading your secure workspace...</p></div></div>;
   if (authError) return <div className="auth-shell"><div className="auth-card"><div className="brand"><span className="brand-mark">F</span><span>finsight</span></div><h1>Service unavailable</h1><p className="auth-copy">FinSight could not reach its API. Check the API deployment and try again.</p><button className="primary-button auth-submit" onClick={() => window.location.reload()}>Retry connection</button></div></div>;
   if (!user) return <AuthScreen onAuthenticated={setUser} />;
@@ -99,7 +102,7 @@ function AuthScreen({ onAuthenticated }) {
       onAuthenticated(response.data.user);
     }).catch((requestError) => setError(formatApiError(requestError, 'Unable to authenticate. Please try again.'))).finally(() => setBusy(false));
   };
-  return <div className="auth-shell"><div className="auth-card"><div className="auth-brand"><span className="brand-mark">F</span><strong>finsight</strong></div><p className="kicker">Your money, made clear</p><h1>{mode === 'login' ? 'Welcome back.' : 'Start your journey.'}</h1><p className="auth-copy">Securely track spending, understand your habits, and build a healthier financial future.</p><form onSubmit={submit} className="auth-form">{mode === 'signup' && <input required minLength="2" placeholder="Full name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}<input required type="email" placeholder="Email address" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /><input required minLength="8" type="password" placeholder="Password (8+ characters)" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />{error && <p className="form-error">{error}</p>}<button className="primary-button auth-submit" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{mode === 'login' ? 'New to FinSight?' : 'Already have an account?'} <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}> {mode === 'login' ? 'Create an account' : 'Sign in'}</button></p></div></div>;
+  return <div className="auth-shell"><div className="auth-card"><div className="auth-brand"><span className="brand-mark">F</span><strong>finsight</strong></div><p className="kicker">Your money, made clear</p><h1>{mode === 'login' ? 'Welcome back.' : 'Start your journey.'}</h1><p className="auth-copy">Securely track spending, understand your habits, and build a healthier financial future.</p><form onSubmit={submit} className="auth-form">{mode === 'signup' && <input required minLength="2" placeholder="Full name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}<input required type="email" placeholder="Email address" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /><input required minLength="8" type="password" placeholder="Password (8+ characters)" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />{error && <p className="form-error">{error}</p>}<button className="primary-button auth-submit" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{mode === 'login' ? 'New to FinSight?' : 'Already have an account?'} <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}> {mode === 'login' ? 'Create an account' : 'Sign in'}</button></p><p className="auth-legal"><a href="#/privacy">Privacy</a><span aria-hidden="true"> · </span><a href="#/terms">Terms</a><span aria-hidden="true"> · </span><a href="#/support">Support</a></p></div></div>;
 }
 
 function App({ user, onLogout }) {

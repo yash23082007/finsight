@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Shield, Download, LogOut } from 'lucide-react';
+import { Shield, Download, LogOut, Trash2 } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
 export default function SettingsView({ user, onLogout }) {
   const [adminMetrics, setAdminMetrics] = useState(null);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     if (user?.role !== 'admin') return;
@@ -12,6 +16,18 @@ export default function SettingsView({ user, onLogout }) {
       .then((res) => setAdminMetrics(res.data))
       .catch(() => setAdminMetrics(null));
   }, [user?.role]);
+
+  const handleDeleteAccount = async () => {
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await api.delete('/auth/me', { data: { password: deletePassword } });
+      window.location.reload();
+    } catch (err) {
+      setDeleteError(formatApiError(err, 'Could not delete account. Check your password and try again.'));
+      setDeleteBusy(false);
+    }
+  };
 
   const handleExportCsv = async () => {
     try {
@@ -64,6 +80,73 @@ export default function SettingsView({ user, onLogout }) {
             </button>
           </div>
         </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Privacy &amp; Your Data</h2>
+            <p>What FinSight stores and how to take it with you</p>
+          </div>
+        </div>
+        <div className="space-y-3 text-xs text-slate-600 max-w-2xl">
+          <p>
+            FinSight stores your account details and the transactions, budgets, goals, and alerts you create.
+            Statement files you import are parsed to extract transaction rows; you review a preview before anything is saved.
+            We never ask for bank passwords, PINs, or OTPs, and we do not sell your data.
+          </p>
+          <p>
+            <strong>Export first:</strong> use &quot;Export Backup (CSV)&quot; above to download your transaction history
+            before deleting your account or closing the service.
+          </p>
+          <p className="flex flex-wrap gap-4">
+            <a href="#/privacy" className="text-button">Privacy Policy</a>
+            <a href="#/terms" className="text-button">Terms of Service</a>
+            <a href="#/support" className="text-button">Support &amp; Help</a>
+          </p>
+        </div>
+      </div>
+
+      <div className="panel border-red-200">
+        <div className="panel-heading">
+          <div>
+            <h2 className="text-red-700">Delete account</h2>
+            <p>Permanently removes your profile and all financial records. This cannot be undone.</p>
+          </div>
+        </div>
+        {!showDelete ? (
+          <button onClick={() => setShowDelete(true)} className="danger-button text-xs">
+            <Trash2 size={14} /> Delete my account
+          </button>
+        ) : (
+          <div className="space-y-3 max-w-md">
+            <p className="text-xs text-slate-600">
+              Enter your password to confirm. All transactions, budgets, goals, alerts, and billing records
+              associated with <strong>{user.email}</strong> will be permanently deleted.
+            </p>
+            <input
+              type="password"
+              autoComplete="current-password"
+              placeholder="Account password"
+              value={deletePassword}
+              onChange={(event) => setDeletePassword(event.target.value)}
+              className="w-full text-xs"
+            />
+            {deleteError && <p className="form-error text-xs" role="alert">{deleteError}</p>}
+            <div className="flex gap-3">
+              <button
+                onClick={handleDeleteAccount}
+                disabled={deleteBusy || !deletePassword}
+                className="danger-button text-xs"
+              >
+                {deleteBusy ? 'Deleting...' : 'Permanently delete everything'}
+              </button>
+              <button onClick={() => { setShowDelete(false); setDeletePassword(''); setDeleteError(''); }} className="secondary-button text-xs">
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ADMIN REVENUE & UNIT ECONOMICS TOGGLE */}
