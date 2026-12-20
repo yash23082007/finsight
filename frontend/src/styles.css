@@ -124,3 +124,11 @@ button { cursor: pointer; }
 .briefing-budget-values em.ahead { color: #a06a12; }
 .briefing-actions { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
 .briefing-actions .checklist-step { border-style: dashed; }
+
+@media print {
+  .sidebar, .topbar, .toolbar, .page-heading .primary-button, .demo-banner, .checklist-panel, .briefing-panel, .no-print, footer.disclaimer { display: none !important; }
+  .app-shell { display: block; }
+  .main-content { padding: 0; }
+  .content-wrap { max-width: none; padding: 0; }
+  .panel { box-shadow: none; break-inside: avoid; }
+}
