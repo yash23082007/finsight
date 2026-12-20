@@ -15,6 +15,7 @@ from src.billing.catalog import seed_plan_catalog
 # Ensure SQLite is used during test runs
 os.environ["MONGODB_URI"] = ""
 os.environ["AUTH_SECRET"] = "FZFV7XEdrrofy46GIibdRZUGCN7pAj2RycxZM9pn5vBvggTSZtYPWxRG9LynR1xV"
+os.environ["GROQ_API_KEY"] = ""
 
 from backend.main import app, load_dataframe, store
 

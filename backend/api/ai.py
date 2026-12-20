@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db
 from backend.services.data_service import dataframe_for
+from backend.services.llm_client import polish_reply
 from backend.services.summary_service import calculate_dashboard_summary
 from src.database.models import User
 
@@ -32,6 +33,18 @@ def copilot_chat(
     payload: AICoPilotQuery,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
+) -> AICoPilotResponse:
+    result = _copilot_dispatch(payload, db, user)
+    polished = polish_reply(payload.message, result.reply, result.evidence)
+    if polished:
+        result.reply = polished
+    return result
+
+
+def _copilot_dispatch(
+    payload: AICoPilotQuery,
+    db: Session,
+    user: User,
 ) -> AICoPilotResponse:
     query = payload.message.lower().strip()
     frame = dataframe_for(db, user)
