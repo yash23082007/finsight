@@ -278,7 +278,11 @@ def transactions(
         query = query.filter(Transaction.category == category)
     if search:
         needle = f"%{search}%"
-        query = query.filter((Transaction.description.ilike(needle)) | (Transaction.merchant.ilike(needle)))
+        query = query.filter(
+            (Transaction.description.ilike(needle))
+            | (Transaction.merchant.ilike(needle))
+            | (Transaction.notes.ilike(needle))
+        )
     return query.all()
 
 

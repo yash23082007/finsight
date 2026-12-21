@@ -15,16 +15,16 @@ export function ToastProvider({ children }) {
     delete timers.current[id];
   }, []);
 
-  const push = useCallback((message, kind = 'info', duration = 4500) => {
+  const push = useCallback((message, kind = 'info', duration = 4500, action = null) => {
     const id = nextId++;
-    setToasts((prev) => [...prev.slice(-4), { id, message, kind }]);
+    setToasts((prev) => [...prev.slice(-4), { id, message, kind, action }]);
     timers.current[id] = setTimeout(() => dismiss(id), duration);
   }, [dismiss]);
 
   const api = {
-    success: (msg) => push(msg, 'success'),
+    success: (msg, action) => push(msg, 'success', 6000, action),
     error: (msg) => push(msg, 'error', 7000),
-    info: (msg) => push(msg, 'info'),
+    info: (msg, action) => push(msg, 'info', 5000, action),
   };
 
   const icons = { success: CheckCircle, error: AlertTriangle, info: Info };
@@ -44,6 +44,14 @@ export function ToastProvider({ children }) {
             <div key={t.id} className={`toast-card flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs shadow-lg ${styles[t.kind]}`}>
               <Icon size={15} className="mt-0.5 shrink-0" />
               <span className="flex-1">{t.message}</span>
+              {t.action && (
+                <button
+                  onClick={() => { t.action.onClick(); dismiss(t.id); }}
+                  className="font-bold underline underline-offset-2 hover:opacity-80"
+                >
+                  {t.action.label}
+                </button>
+              )}
               <button onClick={() => dismiss(t.id)} className="opacity-60 hover:opacity-100" aria-label="Dismiss notification">
                 <X size={13} />
               </button>

@@ -24,6 +24,8 @@ import {
   ChevronDown,
   CircleHelp,
   CreditCard,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Menu,
   MoreHorizontal,
@@ -127,6 +129,7 @@ function App({ user, onLogout }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
+  const [emailVisible, setEmailVisible] = useState(false);
   const demoRows = useMemo(() => DEMO_TRANSACTIONS.map((row) => ({
     ...row,
     amount: Number(row.amount),
@@ -222,7 +225,7 @@ function App({ user, onLogout }) {
       const txDate = transaction.date instanceof Date && !isNaN(transaction.date) ? transaction.date : new Date(transaction.date);
       const matchesDate = !cutoff || txDate >= cutoff;
       const search = query.toLowerCase();
-      const matchesQuery = !search || [transaction.description, transaction.category, transaction.merchant]
+      const matchesQuery = !search || [transaction.description, transaction.category, transaction.merchant, transaction.notes]
         .join(' ').toLowerCase().includes(search);
       return matchesDate && matchesQuery;
     });
@@ -294,13 +297,14 @@ function App({ user, onLogout }) {
   const userName = user?.name || 'User';
   const userInitials = (userName || 'U').slice(0, 2).toUpperCase();
   const userFirstName = userName.split(' ')[0] || 'there';
+  const maskedEmail = user?.email ? user.email.replace(/^(.).*(@.*)$/, '$1•••$2') : '';
   const unreadAlerts = alerts.filter((alert) => !alert.is_read);
 
   return (
     <div className="app-shell">
         <aside id="mobile-navigation" ref={sidebarRef} className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
         <div className="brand"><span className="brand-mark">F</span><span>finsight</span></div>
-        <div className="workspace-switcher"><span className="avatar">{userInitials}</span><span><strong>{userName}&apos;s workspace</strong><small>{user.email}</small></span><button className="logout-button" onClick={onLogout} title="Sign out">↪</button></div>
+        <div className="workspace-switcher"><span className="avatar">{userInitials}</span><span><strong>{userName}&apos;s workspace</strong><small className="flex items-center gap-1">{emailVisible ? user.email : maskedEmail}<button className="text-slate-400 hover:text-slate-200" onClick={() => setEmailVisible(!emailVisible)} aria-label={emailVisible ? 'Hide email' : 'Show email'} title={emailVisible ? 'Hide email' : 'Show email'}>{emailVisible ? <EyeOff size={11} /> : <Eye size={11} />}</button></small></span><button className="logout-button" onClick={onLogout} title="Sign out">↪</button></div>
         <nav className="main-nav" aria-label="Main navigation">
           <p className="eyebrow">Workspace</p>
           {navItems.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeView === label ? 'active' : ''}`} onClick={() => { navigate(pathForView(label)); setMenuOpen(false); }}><Icon size={18} /><span>{label}</span>{label === 'Smart Insights' && <span className="nav-dot" />}</button>)}

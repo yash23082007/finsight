@@ -176,6 +176,7 @@ class MongoStore:
             query["$or"] = [
                 {"description": {"$regex": safe_search, "$options": "i"}},
                 {"merchant": {"$regex": safe_search, "$options": "i"}},
+                {"notes": {"$regex": safe_search, "$options": "i"}},
             ]
         return [self._decode_money(document) for document in self.transactions.find(query, {"_id": 0}).sort("date", -1)]
 

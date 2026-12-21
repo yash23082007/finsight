@@ -40,6 +40,7 @@ export default function TransactionsView({ onRefresh }) {
   const [editForm, setEditForm] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [lastDeleted, setLastDeleted] = useState(null);
+  const [page, setPage] = useState(0);
   const undoTimer = useRef(null);
   const [splitTx, setSplitTx] = useState(null);
   const [splitParts, setSplitParts] = useState([]);
@@ -49,6 +50,8 @@ export default function TransactionsView({ onRefresh }) {
   const [batches, setBatches] = useState([]);
 
   useEffect(() => () => clearTimeout(undoTimer.current), []);
+
+  useEffect(() => { setPage(0); }, [search, typeFilter, categoryFilter, dateFilter]);
 
   // Import flow state
   const [uploadFile, setUploadFile] = useState(null);
@@ -168,9 +171,15 @@ export default function TransactionsView({ onRefresh }) {
     setEditForm(null);
   };
 
+  const PAGE_SIZE = 50;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pagedTransactions = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+
   const handleUpdate = async (e) => {
     e.preventDefault();
     if (!editingTx) return;
+    const original = editingTx;
     setSavingEdit(true);
     try {
       await api.put(`/transactions/${editingTx.id}`, {
@@ -180,10 +189,33 @@ export default function TransactionsView({ onRefresh }) {
       closeEdit();
       loadData();
       if (onRefresh) onRefresh();
+      toast.success('Transaction updated', {
+        label: 'Undo',
+        onClick: () => undoEdit(original),
+      });
     } catch (err) {
       toast.error(formatApiError(err, 'Could not update transaction'));
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const undoEdit = async (original) => {
+    try {
+      await api.put(`/transactions/${original.id}`, {
+        date: original.date,
+        description: original.description || '',
+        amount: Number(original.amount),
+        type: original.type || 'Expense',
+        category: original.category || 'Other',
+        merchant: original.merchant || '',
+        payment_method: original.payment_method || 'Other',
+        notes: original.notes || '',
+      });
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      toast.error(formatApiError(err, 'Could not undo the edit'));
     }
   };
 
@@ -216,21 +248,40 @@ export default function TransactionsView({ onRefresh }) {
   const handleSplit = async (e) => {
     e.preventDefault();
     if (!splitTx) return;
+    const original = splitTx;
     setSavingSplit(true);
     try {
-      await api.post(`/transactions/${splitTx.id}/split`, {
+      const res = await api.post(`/transactions/${splitTx.id}/split`, {
         parts: splitParts
           .filter((part) => part.category.trim() && Number(part.amount) > 0)
           .map((part) => ({ category: part.category.trim(), amount: Number(part.amount), notes: part.notes || null })),
       });
+      const partIds = (res.data || []).map((part) => part.id).filter(Boolean);
       setSplitTx(null);
       setSplitParts([]);
       loadData();
       if (onRefresh) onRefresh();
+      toast.success('Transaction split', {
+        label: 'Undo',
+        onClick: () => undoSplit(original.id, partIds),
+      });
     } catch (err) {
       toast.error(formatApiError(err, 'Could not split transaction'));
     } finally {
       setSavingSplit(false);
+    }
+  };
+
+  const undoSplit = async (originalId, partIds) => {
+    try {
+      await api.post(`/transactions/${originalId}/restore`);
+      for (const partId of partIds) {
+        await api.delete(`/transactions/${partId}`).catch(() => {});
+      }
+      loadData();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      toast.error(formatApiError(err, 'Could not undo the split — the original may already be restored'));
     }
   };
 
@@ -452,7 +503,7 @@ export default function TransactionsView({ onRefresh }) {
                   </td>
                 </tr>
               )}
-              {filtered.map((tx) => (
+              {pagedTransactions.map((tx) => (
                 <tr key={tx.id}>
                   <td className="text-xs text-slate-500 whitespace-nowrap">{tx.date}</td>
                   <td>
@@ -521,6 +572,30 @@ export default function TransactionsView({ onRefresh }) {
             </tbody>
           </table>
         </div>
+        {filtered.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-500">
+            <span>
+              Showing {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, filtered.length)} of {filtered.length} transactions
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                className="secondary-button text-xs"
+                disabled={safePage === 0}
+                onClick={() => setPage(safePage - 1)}
+              >
+                Previous
+              </button>
+              <span className="font-semibold text-slate-700">{safePage + 1} / {pageCount}</span>
+              <button
+                className="secondary-button text-xs"
+                disabled={safePage >= pageCount - 1}
+                onClick={() => setPage(safePage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ADD TRANSACTION MODAL */}
