@@ -174,7 +174,7 @@ function App({ user, onLogout }) {
     api.get('/insights').then((response) => setInsights(response.data)).catch(() => setInsights([]));
     setApiError('');
     api.get('/transactions')
-      .then((transactionResponse) => transactionResponse.data.map((row) => ({
+      .then((transactionResponse) => (transactionResponse.data || []).map((row) => ({
         ...row,
         amount: Number(row.amount),
         date: new Date(`${row.date}T00:00:00`),
@@ -466,26 +466,17 @@ function FeaturePage(props) {
   return <LegacyFeaturePage {...props} />;
 }
 
-function LegacyFeaturePage({ view, transactions, allTransactions, user, onAdd, onDelete, onRefresh, onLogout }) {
-  const toast = useToast();
-  const [insights, setInsights] = useState([]);
-  const [budgets, setBudgets] = useState([]);
+function LegacyFeaturePage({ view, transactions, onRefresh }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [csvFile, setCsvFile] = useState(null);
   const [csvPreview, setCsvPreview] = useState(null);
   const [previewingCsv, setPreviewingCsv] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
-  const [budget, setBudget] = useState({ category: '', amount: '', month_year: localMonthKey(new Date()) });
-  useEffect(() => {
-    if (view === 'Insights') api.get('/insights').then(({ data }) => setInsights(data)).catch((e) => setError(formatApiError(e, 'Could not load insights.')));
-    if (view === 'Budget') api.get('/budgets').then(({ data }) => setBudgets(data)).catch((e) => setError(formatApiError(e, 'Could not load budgets.')));
-  }, [view]);
   const descriptions = {
-    Transactions: 'Review, search, and manage every transaction in one place.',
-    'Expense Analysis': 'Understand your spending by category.', Budget: 'Set monthly spending limits by category.',
-    'Monthly Summary': 'Review income, expenses, and savings by month.', Insights: 'Patterns calculated from your transaction history.',
-    'Import Data': 'Import a CSV export of your transactions.', Settings: 'Your workspace settings.',
+    'Expense Analysis': 'Understand your spending by category.',
+    'Monthly Summary': 'Review income, expenses, and savings by month.',
+    'Import Data': 'Import a CSV export of your transactions.',
   };
   const expenses = transactions.filter((item) => item.type === 'Expense');
   const income = transactions.filter((item) => item.type === 'Income');
@@ -509,14 +500,8 @@ function LegacyFeaturePage({ view, transactions, allTransactions, user, onAdd, o
       setCsvPreview(null); setCsvFile(null); onRefresh();
     } catch (e) { setError(formatApiError(e, 'CSV import failed.')); } finally { setImportingCsv(false); }
   };
-  const saveBudget = async (event) => {
-    event.preventDefault(); setError('');
-    try { await api.post('/budgets', { ...budget, amount: Number(budget.amount) }); const { data } = await api.get('/budgets'); setBudgets(data); setBudget({ ...budget, category: '', amount: '' }); }
-    catch (e) { setError(formatApiError(e, 'Could not save budget.')); }
-  };
-  return <div className="feature-view"><div className="feature-hero"><div><p className="kicker">FinSight workspace</p><h2>{view}</h2><p>{descriptions[view]}</p></div>{view === 'Transactions' && <button className="primary-button" onClick={onAdd}><Plus size={15} /> Add transaction</button>}{view === 'Import Data' && <label className="secondary-button upload-button">{previewingCsv ? 'Preparing preview...' : <><Plus size={15} /> Choose CSV</>}<input type="file" accept=".csv,text/csv" onChange={uploadCsv} disabled={previewingCsv || importingCsv} /></label>}</div>
+  return <div className="feature-view"><div className="feature-hero"><div><p className="kicker">FinSight workspace</p><h2>{view}</h2><p>{descriptions[view]}</p></div>{view === 'Import Data' && <label className="secondary-button upload-button">{previewingCsv ? 'Preparing preview...' : <><Plus size={15} /> Choose CSV</>}<input type="file" accept=".csv,text/csv" onChange={uploadCsv} disabled={previewingCsv || importingCsv} /></label>}</div>
     {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-message" role="status">{message}</p>}
-    {view === 'Transactions' && <div className="panel"><PanelHeading title="Transactions" subtitle={`${transactions.length} records in the selected period`} /><div className="transaction-list">{transactions.map((item) => <div className="transaction-row" key={item.id}><div className={`transaction-icon ${item.type.toLowerCase()}`}>{item.type === 'Income' ? <ArrowDownRight size={17} /> : <ArrowUpRight size={17} />}</div><div className="transaction-main"><strong>{item.merchant || item.description}</strong><span>{item.category} &middot; {formatSafeDate(item.date)}</span></div><strong className={item.type === 'Income' ? 'income-text' : ''}>{item.type === 'Income' ? '+' : '-'}{currency.format(item.amount)}</strong><button className="delete-button" onClick={() => onDelete(item.id)} aria-label={`Delete ${item.description}`}>&times;</button></div>)}</div>{!transactions.length && <p className="empty-state">No transactions match this view.</p>}</div>}
     {view === 'Import Data' && (
       <div className="panel">
         <h2>Import your transaction history</h2>
@@ -558,9 +543,6 @@ function LegacyFeaturePage({ view, transactions, allTransactions, user, onAdd, o
         {previewingCsv && <p role="status">Validating the CSV and preparing a preview...</p>}
       </div>
     )}
-    {view === 'Insights' && <div className="panel"><PanelHeading title="Insights from your data" subtitle="Calculated from your transaction history" />{insights.map((item, i) => <div className="feature-bar" key={`${item.title}-${i}`}><div><span>{item.title}</span><strong>{item.metric || ''}</strong></div><p>{item.description}</p></div>)}{!insights.length && <p className="empty-state">Add transactions to generate insights.</p>}</div>}
-    {view === 'Budget' && <><form className="panel budget-form" onSubmit={saveBudget}><PanelHeading title="Monthly budgets" subtitle="Set a spending limit for each category" /><div className="form-grid"><input required placeholder="Category" value={budget.category} onChange={(e) => setBudget({ ...budget, category: e.target.value })} /><input required type="number" min="0.01" step="0.01" placeholder="Amount" value={budget.amount} onChange={(e) => setBudget({ ...budget, amount: e.target.value })} /><input required type="month" value={budget.month_year} onChange={(e) => setBudget({ ...budget, month_year: e.target.value })} /></div><button className="primary-button">Save budget</button></form><div className="panel">{budgets.map((item) => { const spent = allTransactions.filter((row) => row.type === 'Expense' && (row.category || '').toLowerCase() === (item.category || '').toLowerCase() && localMonthKey(row.date instanceof Date ? row.date : new Date(row.date)) === item.month_year).reduce((sum, row) => sum + row.amount, 0); return <div className="feature-bar" key={item.id}><div><span>{item.category} &middot; {item.month_year}</span><strong>{currency.format(spent)} / {currency.format(Number(item.amount))}</strong></div><i><b style={{ width: `${Math.min(100, Number(item.amount) > 0 ? spent / Number(item.amount) * 100 : 0)}%` }} /></i></div>; })}{!budgets.length && <p className="empty-state">No budgets saved yet.</p>}</div></>}
-    {view === 'Settings' && <div className="panel settings-panel"><PanelHeading title="Account" subtitle="Signed-in workspace details" /><p><strong>{user.name}</strong></p><p>{user.email}</p><button className="secondary-button" onClick={() => { api.get('/export/csv', { responseType: 'blob' }).then((res) => { const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = 'finsight-transactions.csv'; a.click(); URL.revokeObjectURL(url); }).catch((e) => toast.error(formatApiError(e, 'Could not export CSV.'))); }}>Export transactions as CSV</button><button className="text-button" onClick={onLogout}>Sign out</button></div>}
     {(view === 'Expense Analysis' || view === 'Monthly Summary') && <><div className="feature-stat-grid"><div className="panel feature-stat"><span>Total income</span><strong>{currency.format(totalIncome)}</strong></div><div className="panel feature-stat"><span>Total expenses</span><strong>{currency.format(totalExpenses)}</strong></div><div className="panel feature-stat"><span>Net savings</span><strong>{currency.format(totalIncome - totalExpenses)}</strong></div></div><div className="panel"><PanelHeading title={view === 'Monthly Summary' ? 'Monthly summary' : 'Spending by category'} subtitle="Based on your transactions" />{view === 'Monthly Summary' ? [...transactions.reduce((map, row) => { const d = row.date instanceof Date ? row.date : new Date(row.date); const key = localMonthKey(d); const v = map.get(key) || { income: 0, expenses: 0 }; v[row.type === 'Income' ? 'income' : 'expenses'] += row.amount; map.set(key, v); return map; }, new Map())].sort(([a], [b]) => b.localeCompare(a)).map(([month, v]) => <div className="feature-bar" key={month}><div><span>{month}</span><strong>Income {currency.format(v.income)} &middot; Expenses {currency.format(v.expenses)} &middot; Savings {currency.format(v.income - v.expenses)}</strong></div></div>) : categories.map(([name, amount], i) => <div className="feature-bar" key={name}><div><span>{name}</span><strong>{currency.format(amount)}</strong></div><i><b style={{ width: `${Math.max(4, amount / (categories[0]?.[1] || 1) * 100)}%`, background: COLORS[i % COLORS.length] }} /></i></div>)}</div></>}
   </div>;
 }

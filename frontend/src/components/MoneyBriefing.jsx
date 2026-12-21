@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import api from '../api';
+import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 
@@ -13,6 +14,7 @@ const monthKeyOf = (dateVal) => {
 export default function MoneyBriefing({ transactions }) {
   const [budgets, setBudgets] = useState([]);
   const [goals, setGoals] = useState([]);
+  const toast = useToast();
   const navigate = useNavigate();
 
   const now = new Date();
@@ -23,8 +25,8 @@ export default function MoneyBriefing({ transactions }) {
   const daysLeft = Math.max(daysInMonth - now.getDate(), 0);
 
   useEffect(() => {
-    api.get(`/budgets?month_year=${currentMonth}`).then((res) => setBudgets(res.data)).catch(() => setBudgets([]));
-    api.get('/goals').then((res) => setGoals(res.data.filter((g) => g.status !== 'archived'))).catch(() => setGoals([]));
+    api.get(`/budgets?month_year=${currentMonth}`).then((res) => setBudgets(res.data)).catch(() => { setBudgets([]); toast.error('Could not load budgets for the briefing.'); });
+    api.get('/goals').then((res) => setGoals(res.data.filter((g) => g.status !== 'archived'))).catch(() => { setGoals([]); toast.error('Could not load goals for the briefing.'); });
   }, [currentMonth]);
 
   const briefing = useMemo(() => {

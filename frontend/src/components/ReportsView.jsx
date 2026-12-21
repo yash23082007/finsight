@@ -34,16 +34,20 @@ export default function ReportsView() {
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [partialWarning, setPartialWarning] = useState('');
 
   useEffect(() => {
     setLoading(true);
     setError('');
+    setPartialWarning('');
+    const failedSections = [];
+    const optional = (name, fallback) => (err) => { failedSections.push(name); return fallback; };
     Promise.all([
       api.get('/transactions').then((res) => res.data),
-      api.get(`/budgets?month_year=${selectedMonth}`).then((res) => res.data).catch(() => []),
-      api.get('/goals').then((res) => res.data).catch(() => []),
-      api.get('/analytics/recurring').then((res) => res.data).catch(() => null),
-      api.get('/analytics/anomalies').then((res) => res.data).catch(() => []),
+      api.get(`/budgets?month_year=${selectedMonth}`).then((res) => res.data).catch(optional('budgets', [])),
+      api.get('/goals').then((res) => res.data).catch(optional('goals', [])),
+      api.get('/analytics/recurring').then((res) => res.data).catch(optional('recurring analysis', null)),
+      api.get('/analytics/anomalies').then((res) => res.data).catch(optional('anomaly detection', [])),
     ])
       .then(([tx, b, g, r, a]) => {
         setTransactions(tx);
@@ -51,6 +55,7 @@ export default function ReportsView() {
         setGoals(g.filter((goal) => goal.status !== 'archived'));
         setRecurring(r);
         setAnomalies(a || []);
+        if (failedSections.length) setPartialWarning(`Some sections could not be loaded: ${failedSections.join(', ')}.`);
       })
       .catch((err) => setError(formatApiError(err, 'Could not load your financial summary.')))
       .finally(() => setLoading(false));
@@ -159,6 +164,7 @@ export default function ReportsView() {
       </div>
 
       {error && <p className="form-error" role="alert">{error}</p>}
+      {partialWarning && <p className="form-error" role="status" style={{ borderColor: '#d9c9a8', background: '#fdf6e9', color: '#7a6a4d' }}>{partialWarning}</p>}
       {loading && <p className="text-xs text-slate-500" role="status">Loading your monthly review...</p>}
 
       {!loading && !hasData && (

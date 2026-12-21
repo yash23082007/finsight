@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -40,12 +40,15 @@ export default function TransactionsView({ onRefresh }) {
   const [editForm, setEditForm] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [lastDeleted, setLastDeleted] = useState(null);
+  const undoTimer = useRef(null);
   const [splitTx, setSplitTx] = useState(null);
   const [splitParts, setSplitParts] = useState([]);
   const [savingSplit, setSavingSplit] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBatchesModal, setShowBatchesModal] = useState(false);
   const [batches, setBatches] = useState([]);
+
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
 
   // Import flow state
   const [uploadFile, setUploadFile] = useState(null);
@@ -190,7 +193,8 @@ export default function TransactionsView({ onRefresh }) {
     try {
       await api.delete(`/transactions/${id}`);
       setLastDeleted({ id, label: tx ? `${tx.description || 'Transaction'} — ₹${Number(tx.amount).toLocaleString('en-IN')}` : id });
-      setTimeout(() => setLastDeleted(null), 15000);
+      clearTimeout(undoTimer.current);
+      undoTimer.current = setTimeout(() => setLastDeleted(null), 15000);
       loadData();
       if (onRefresh) onRefresh();
     } catch (err) {

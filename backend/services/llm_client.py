@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -53,5 +56,6 @@ def polish_reply(user_message: str, deterministic_reply: str, evidence: dict[str
         response.raise_for_status()
         content = response.json()["choices"][0]["message"]["content"].strip()
         return content or None
-    except Exception:
+    except Exception as exc:
+        logger.warning("LLM polish failed, using deterministic reply: %s", exc)
         return None

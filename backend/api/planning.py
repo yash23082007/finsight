@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db, store
@@ -295,15 +296,12 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
     freq_suffix = _frequency_suffix(prefs["frequency"], now)
 
     if store.mongo:
+        spending_by_category = store.mongo.monthly_expenses_by_category(user_id, current_month)
         for budget in store.mongo.list_budgets(user_id, current_month):
             budget_amount = budget["amount"]
             if budget_amount <= 0:
                 continue
-            total_spent = store.mongo.monthly_category_spending(
-                user_id,
-                budget["category"],
-                current_month,
-            )
+            total_spent = spending_by_category.get(str(budget["category"]).casefold(), Decimal("0.00"))
             utilization = total_spent / budget_amount
             if utilization >= threshold:
                 percentage = int((utilization * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -331,19 +329,20 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
     next_month = date(year + (month == 12), month % 12 + 1, 1)
     period_start = _period_start(prefs["frequency"], now)
     budgets = db.query(Budget).filter(Budget.user_id == user_id, Budget.month_year == current_month).all()
-    for b in budgets:
-        spent = (
-            db.query(Transaction.amount)
-            .filter(
-                Transaction.user_id == user_id,
-                Transaction.category.ilike(b.category),
-                Transaction.type == "Expense",
-                Transaction.date >= month_start,
-                Transaction.date < next_month,
-            )
-            .all()
+    spending_by_category = {
+        str(category).casefold(): Decimal(str(total or 0))
+        for category, total in db.query(func.lower(Transaction.category), func.sum(Transaction.amount))
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.type == "Expense",
+            Transaction.date >= month_start,
+            Transaction.date < next_month,
         )
-        total_spent = sum(row[0] for row in spent) if spent else Decimal("0.00")
+        .group_by(func.lower(Transaction.category))
+        .all()
+    }
+    for b in budgets:
+        total_spent = spending_by_category.get(str(b.category).casefold(), Decimal("0.00"))
         if b.amount > 0:
             utilization = float(total_spent / b.amount)
             if utilization >= float(threshold):

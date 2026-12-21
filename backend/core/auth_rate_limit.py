@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from collections import OrderedDict, deque
 from hashlib import sha256
 from threading import Lock
 from time import monotonic, time
 
 from fastapi import HTTPException, Request
+
+logger = logging.getLogger(__name__)
 
 
 class AuthAttemptLimiter:
@@ -59,7 +62,8 @@ class AuthAttemptLimiter:
                 return [row[0] for row in rows]
             finally:
                 session.close()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Auth rate limiter persistence read failed: %s", exc)
             return None
 
     def _active_failures(self, key: str, now: float) -> deque[float]:
@@ -118,8 +122,8 @@ class AuthAttemptLimiter:
                         finally:
                             session.close()
                     return
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Auth rate limiter persistence write failed: %s", exc)
             now = monotonic()
         current = now
         with self._lock:
@@ -146,8 +150,8 @@ class AuthAttemptLimiter:
                         session.commit()
                     finally:
                         session.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Auth rate limiter persistence clear failed: %s", exc)
         with self._lock:
             self._failures.pop(key, None)
 
@@ -167,8 +171,8 @@ class AuthAttemptLimiter:
                         session.commit()
                     finally:
                         session.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Auth rate limiter persistence reset failed: %s", exc)
         with self._lock:
             self._failures.clear()
 

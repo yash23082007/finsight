@@ -274,25 +274,26 @@ class MongoStore:
     def delete_goal(self, goal_id: int, user_id: int) -> bool:
         return self.goals.delete_one({"id": goal_id, "user_id": user_id}).deleted_count == 1
 
-    def monthly_category_spending(self, user_id: int, category: str, month_year: str) -> Decimal:
+    def monthly_expenses_by_category(self, user_id: int, month_year: str) -> dict[str, Decimal]:
+        """Total expense amounts for a month grouped by casefolded category (one query)."""
         year, month = (int(part) for part in month_year.split("-", 1))
         next_month = date(year + (month // 12), month % 12 + 1, 1).isoformat()
-        start_month = f"{month_year}-01"
         rows = self.transactions.find(
             {
                 "user_id": user_id,
                 "type": "Expense",
-                "category": {"$regex": f"^{re.escape(category)}$", "$options": "i"},
-                "date": {"$gte": start_month, "$lt": next_month},
+                "date": {"$gte": f"{month_year}-01", "$lt": next_month},
             },
-            {"_id": 0, "amount": 1},
+            {"_id": 0, "amount": 1, "category": 1},
         )
-        total = Decimal("0.00")
+        totals: dict[str, Decimal] = {}
         for row in rows:
             decoded = self._decode_money(row)
-            if decoded and decoded.get("amount") is not None:
-                total += decoded["amount"]
-        return total
+            if not decoded or decoded.get("amount") is None:
+                continue
+            key = str(decoded.get("category") or "").casefold()
+            totals[key] = totals.get(key, Decimal("0.00")) + decoded["amount"]
+        return totals
 
     def create_alert_once(
         self,

@@ -5,6 +5,7 @@ from decimal import Decimal
 import hashlib
 import io
 import json
+import os
 from typing import Any, Optional
 import uuid
 
@@ -93,6 +94,7 @@ def load_dataframe(
         )
     report["credits_total"], report["debits_total"] = _credit_debit_totals(cleaned)
     user_id = user["id"] if isinstance(user, dict) else user.id
+    file_type = os.path.splitext(os.path.basename(source_filename))[1].lstrip(".").lower() or "bin"
     source_columns = {str(column).strip().lower(): column for column in frame.columns}
     source_id_column = source_columns.get("transaction_id")
     used_ids: set[str] = set()
@@ -176,7 +178,7 @@ def load_dataframe(
                 user_id=user_id,
                 batch_id=batch_id,
                 filename=source_filename,
-                file_type=source_filename.split(".")[-1].lower(),
+                file_type=file_type,
                 total_records=len(transactions),
                 inserted_records=len(new_transactions),
                 duplicate_records=len(transactions) - len(new_transactions),
@@ -210,7 +212,7 @@ def load_dataframe(
                     id=batch_id,
                     user_id=user_id,
                     filename=source_filename,
-                    file_type=source_filename.split(".")[-1].lower(),
+                    file_type=file_type,
                     total_records=len(transactions),
                     inserted_records=len(new_transactions),
                     duplicate_records=len(transactions) - len(new_transactions),
@@ -265,6 +267,8 @@ def transactions(
     transaction_type: Optional[str] = Query(default=None, alias="type"),
     category: Optional[str] = None,
 ) -> list[Transaction]:
+    if search:
+        search = search[:100]
     if store.mongo:
         return store.mongo.list_transactions(user["id"], search, transaction_type, category)
     query = db.query(Transaction).filter(Transaction.user_id == user.id).order_by(Transaction.date.desc())

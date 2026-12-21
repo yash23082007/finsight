@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Circle, X } from 'lucide-react';
 import api from '../api';
+import { useToast } from './Toast';
 
 const DISMISS_KEY = 'finsight-checklist-dismissed';
 
 export default function ActivationChecklist({ hasTransactions }) {
+  const toast = useToast();
   const [dismissed, setDismissed] = useState(() => {
     try { return localStorage.getItem(DISMISS_KEY) === '1'; } catch { return false; }
   });
@@ -15,8 +17,8 @@ export default function ActivationChecklist({ hasTransactions }) {
 
   useEffect(() => {
     if (dismissed) return;
-    api.get('/budgets').then((res) => setBudgetCount(res.data.length)).catch(() => {});
-    api.get('/goals').then((res) => setGoalCount(res.data.length)).catch(() => {});
+    api.get('/budgets').then((res) => setBudgetCount(res.data.length)).catch(() => toast.error('Could not check your budgets.'));
+    api.get('/goals').then((res) => setGoalCount(res.data.length)).catch(() => toast.error('Could not check your goals.'));
   }, [dismissed]);
 
   if (dismissed) return null;

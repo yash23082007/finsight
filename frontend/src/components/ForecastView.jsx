@@ -38,10 +38,6 @@ export default function ForecastView() {
     );
   }
 
-  if (!forecast) {
-    return <div role="alert" className="panel text-sm text-slate-600">No forecast response was returned. Please try again later.</div>;
-  }
-
   return (
     <div className="space-y-6">
       {/* Overview Banner */}

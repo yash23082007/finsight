@@ -21,7 +21,7 @@ export default function SettingsView({ user, onLogout }) {
   useEffect(() => {
     api.get('/transactions/deleted')
       .then((res) => setDeletedTx(res.data || []))
-      .catch(() => setDeletedTx([]));
+      .catch(() => { setDeletedTx([]); toast.error('Could not load recently deleted transactions.'); });
   }, []);
 
   const handleRestore = async (id) => {

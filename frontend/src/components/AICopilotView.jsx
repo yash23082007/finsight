@@ -74,6 +74,7 @@ export default function AICopilotView() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const loadingRef = useRef(false);
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -86,7 +87,8 @@ export default function AICopilotView() {
 
   const sendMessage = async (textToSend) => {
     const text = (textToSend || input).trim();
-    if (!text || loading) return;
+    if (!text || loadingRef.current) return;
+    loadingRef.current = true;
 
     const userMessage = { role: 'user', text };
     setMessages((prev) => [...prev, userMessage]);
@@ -117,6 +119,7 @@ export default function AICopilotView() {
         },
       ]);
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   };
