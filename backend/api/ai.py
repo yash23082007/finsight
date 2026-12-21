@@ -8,6 +8,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db
+from backend.services.analytics_service import (
+    detect_spending_anomalies,
+    filter_dismissed_anomalies,
+    user_anomaly_dismissals,
+)
 from backend.services.data_service import dataframe_for
 from backend.services.llm_client import polish_reply
 from backend.services.summary_service import calculate_dashboard_summary
@@ -79,26 +84,29 @@ def _copilot_dispatch(
             ],
         )
 
-    # 2. Anomalies / Unusual spending
+    # 2. Anomalies / Unusual spending — same detector as Smart Insights
     elif any(k in query for k in ("unusual", "anomaly", "anomalies", "spike", "weird", "flag")):
-        expenses = frame[frame["type"] == "Expense"] if not frame.empty and "type" in frame.columns else None
-        if expenses is not None and not expenses.empty and len(expenses) >= 3:
-            max_row = expenses.sort_values("amount", ascending=False).iloc[0]
-            amt = float(max_row["amount"])
-            mean_amt = float(expenses["amount"].mean())
+        anomalies = detect_spending_anomalies(frame)
+        anomalies = filter_dismissed_anomalies(anomalies, user_anomaly_dismissals(user))
+        if anomalies:
+            top = anomalies[0]
+            extra = f" {len(anomalies) - 1} more flagged item(s) are listed under Smart Insights." if len(anomalies) > 1 else ""
             reply = (
-                f"Your largest recorded expense is **₹{amt:,.2f}** on **{max_row['date']}** for "
-                f"**{max_row['description']}** ({max_row.get('category', 'Other')}). "
-                f"It is {round(amt / max(1.0, mean_amt), 1)}x the average recorded expense of ₹{mean_amt:,.2f}. "
-                "This comparison alone does not establish that the transaction is anomalous."
+                f"I flagged **{len(anomalies)} unusual transaction(s)**. The largest is **₹{top['amount']:,.2f}** on "
+                f"**{top['date']}** for **{top['description']}** ({top['category']}), which is {top['deviation_factor']} "
+                f"of your typical spending in that category.{extra} "
+                "Flags are a category-level statistical heuristic, not confirmed fraud."
             )
-            evidence = {"spike_transaction": {"description": str(max_row["description"]), "amount": amt, "date": str(max_row["date"])}}
+            evidence = {"flagged_count": len(anomalies), "top_anomaly": top, "anomalies": anomalies[:5]}
         else:
-            reply = "I need at least three recorded expense transactions before I can compare spending. This is a basic comparison, not a validated anomaly model."
-            evidence = {"expense_transactions_available": len(expenses) if expenses is not None else 0}
+            reply = (
+                "No unusual transactions were flagged by the category-level outlier check. "
+                "That does not guarantee everything is typical — review large or unfamiliar charges yourself."
+            )
+            evidence = {"flagged_count": 0}
         return AICoPilotResponse(
             reply=reply,
-            tool_called="summarize_spending",
+            tool_called="detect_spending_anomalies",
             evidence=evidence,
             suggested_followups=[
                 "What is my projected next month cash flow?",

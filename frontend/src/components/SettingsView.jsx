@@ -163,7 +163,7 @@ export default function SettingsView({ user, onLogout }) {
             placeholder="Current password"
             value={pwCurrent}
             onChange={(event) => setPwCurrent(event.target.value)}
-            className="w-full"
+            className="form-input"
           />
           <input
             type="password"
@@ -171,7 +171,7 @@ export default function SettingsView({ user, onLogout }) {
             placeholder="New password (min 10 chars, upper, lower, number)"
             value={pwNew}
             onChange={(event) => setPwNew(event.target.value)}
-            className="w-full"
+            className="form-input"
           />
           {pwMessage && <p className="form-success text-xs" role="status">{pwMessage}</p>}
           {pwError && <p className="form-error text-xs" role="alert">{pwError}</p>}

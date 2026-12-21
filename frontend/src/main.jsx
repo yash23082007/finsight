@@ -14,7 +14,6 @@ import { DEMO_NOTE, DEMO_TRANSACTIONS } from './demoData';
 import NotificationsView from './components/NotificationsView';
 import ReportsView from './components/ReportsView';
 import SettingsView from './components/SettingsView';
-import SubscriptionView from './components/SubscriptionView';
 import { ToastProvider, useToast } from './components/Toast';
 import TransactionsView from './components/TransactionsView';
 import {
@@ -289,7 +288,6 @@ function App({ user, onLogout }) {
     { label: 'Cash-Flow Forecast', icon: TrendingUp },
     { label: 'Reports', icon: BarChart3 },
     { label: 'Notifications', icon: Bell },
-    { label: 'Subscription', icon: CreditCard },
     { label: 'Import Data', icon: Plus },
   ];
 
@@ -316,8 +314,8 @@ function App({ user, onLogout }) {
         <header className="topbar"><button ref={mobileMenuRef} className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-controls="mobile-navigation" aria-expanded={menuOpen}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div><div className="top-actions"><div className="notification-wrap"><button className="icon-button" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ''}`} onClick={() => { const opening = !notificationsOpen; setNotificationsOpen(opening); if (opening) loadAlerts(); }}><Bell size={19} />{unreadAlerts.length > 0 && <i />}</button>{notificationsOpen && <div className="popover"><strong>Notifications{unreadAlerts.length > 0 ? ` (${unreadAlerts.length} unread)` : ''}</strong>{alertsError ? <span role="alert">{alertsError}</span> : alerts.length ? <>{alerts.slice(0, 3).map((alert) => <button key={alert.id} className="notification-preview" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}><b>{alert.title}</b><span>{alert.message}</span></button>)}<button className="text-button" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}>View all notifications</button></> : <span>No notifications yet.</span>}</div>}</div><div className="top-avatar">{userInitials}</div></div></header>
 
         <div className="content-wrap">
-          <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Good morning, {userFirstName}<span className="accent">.</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your money.</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>
-          <div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search transactions" /></div><select value={dateRange} onChange={(event) => setDateRange(event.target.value)} aria-label="Date range"><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select><button className="icon-button" aria-label="Transaction filters" onClick={() => setFiltersOpen(!filtersOpen)}><MoreHorizontal size={19} /></button>{filtersOpen && <div className="popover filter-popover"><strong>Filters</strong><button className="text-button" onClick={() => { setQuery(''); setDateRange('Last 6 months'); setFiltersOpen(false); }}>Reset filters</button></div>}</div>
+          {activeView === 'Overview' && <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Good morning, {userFirstName}<span className="accent">.</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your money.</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>}
+          {(activeView === 'Overview' || activeView === 'Expense Analysis' || activeView === 'Monthly Summary') && <div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search transactions" /></div><select value={dateRange} onChange={(event) => setDateRange(event.target.value)} aria-label="Date range"><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select><button className="icon-button" aria-label="Transaction filters" onClick={() => setFiltersOpen(!filtersOpen)}><MoreHorizontal size={19} /></button>{filtersOpen && <div className="popover filter-popover"><strong>Filters</strong><button className="text-button" onClick={() => { setQuery(''); setDateRange('Last 6 months'); setFiltersOpen(false); }}>Reset filters</button></div>}</div>}
 
           {demoMode && (
             <div className="demo-banner" role="status">
@@ -437,7 +435,6 @@ const VIEW_ROUTES = {
   'Cash-Flow Forecast': '/forecast',
   Reports: '/reports',
   Notifications: '/notifications',
-  Subscription: '/subscription',
   'Import Data': '/import-data',
   'Expense Analysis': '/expense-analysis',
   'Monthly Summary': '/monthly-summary',
@@ -459,7 +456,6 @@ function FeaturePage(props) {
     'Cash-Flow Forecast': <ForecastView />,
     Reports: <ReportsView />,
     Notifications: <NotificationsView />,
-    Subscription: <SubscriptionView />,
     Settings: <SettingsView user={user} onLogout={onLogout} />,
   };
   if (dedicatedViews[view]) return dedicatedViews[view];

@@ -35,9 +35,10 @@ function buildDemoTransactions() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // ~3 months of history: salary on the 1st, rent on the 3rd, then
-  // a realistic scatter of everyday spending.
-  for (let monthOffset = 2; monthOffset >= 0; monthOffset -= 1) {
+  // ~6 months of history: salary on the 1st, rent on the 3rd, then
+  // a realistic scatter of everyday spending. Six months is enough
+  // for the forecast, trend charts, and monthly reports to have data.
+  for (let monthOffset = 5; monthOffset >= 0; monthOffset -= 1) {
     const base = new Date(today.getFullYear(), today.getMonth() - monthOffset, 1);
     const daysInMonth = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
     const lastDay = monthOffset === 0 ? today.getDate() : daysInMonth;

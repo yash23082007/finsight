@@ -74,9 +74,14 @@ export default function InsightsView() {
               Educational indicator
             </span>
             <h2 className="text-2xl font-extrabold mt-1 text-white">Financial Health Score</h2>
-            <p className="text-xs text-slate-300 mt-1 max-w-md">
+            <p className="text-xs text-slate-200 mt-1 max-w-md">
               A rule-based indicator from recorded income and expense activity. It is not a credit score or financial advice.
             </p>
+            {scoreAvailable && healthScore?.confidence === 'low' && (
+              <p className="text-[11px] font-semibold text-amber-300 mt-2" role="status">
+                Low confidence — limited transaction history
+              </p>
+            )}
           </div>
 
           <div className="text-center bg-white/10 px-8 py-4 rounded-xl border border-white/15">
@@ -86,30 +91,28 @@ export default function InsightsView() {
             </div>
           </div>
         </div>
-        {!scoreAvailable && (
-          <p className="mt-4 text-xs text-slate-300" role="status">
-            {healthScore?.message || 'The score is unavailable until sufficient income history is recorded.'}
-          </p>
-        )}
+        <p className="mt-4 text-xs text-slate-200" role="status">
+          {healthScore?.message || 'The score is unavailable until sufficient income history is recorded.'}
+        </p>
 
         {/* Component breakdown */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-white/10 text-xs">
           <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-400 block mb-1">Savings Rate</span>
+            <span className="text-slate-300 block mb-1">Savings Rate</span>
             <strong className="text-sm text-white">
               {scoreAvailable ? `${healthScore.components['Savings Rate']}%` : '—'}
             </strong>
             <p className="text-[11px] text-slate-400 mt-1">Savings-rate contribution</p>
           </div>
           <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-400 block mb-1">Expense-to-Income</span>
+            <span className="text-slate-300 block mb-1">Expense-to-Income</span>
             <strong className="text-sm text-white">
               {scoreAvailable ? `${healthScore.components['Expense Control']}%` : '—'}
             </strong>
             <p className="text-[11px] text-slate-400 mt-1">Expense-to-income contribution; budget adherence is not currently scored</p>
           </div>
           <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-400 block mb-1">Expense Consistency</span>
+            <span className="text-slate-300 block mb-1">Expense Consistency</span>
             <strong className="text-sm text-white">
               {scoreAvailable ? `${healthScore.components.Consistency}%` : '—'}
             </strong>

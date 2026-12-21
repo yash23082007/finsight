@@ -91,6 +91,7 @@ class HealthScoreCalculator:
         return {
             "available": True,
             "score": round(total_score),
+            "confidence": "low" if limited_data else "medium",
             "components": {
                 "Savings Rate": round(sr_score / 40 * 100),
                 "Expense Control": round(er_score / 40 * 100),

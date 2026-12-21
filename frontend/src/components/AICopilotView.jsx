@@ -171,7 +171,11 @@ export default function AICopilotView() {
                 </div>
               )}
 
-              <div className="whitespace-pre-line text-xs">{m.text}</div>
+              <div className="whitespace-pre-line text-xs">
+                {m.text.split('**').map((part, i) =>
+                  i % 2 === 1 ? <strong key={i} className="font-semibold">{part}</strong> : part
+                )}
+              </div>
 
               {m.evidence && <EvidenceDetails evidence={m.evidence} />}
 

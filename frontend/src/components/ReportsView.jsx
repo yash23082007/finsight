@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, FileText, Info } from 'lucide-react';
 import api, { formatApiError } from '../api';
 import { useToast } from './Toast';
@@ -32,6 +32,7 @@ export default function ReportsView() {
   const [recurring, setRecurring] = useState(null);
   const [anomalies, setAnomalies] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
+  const monthTouched = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [partialWarning, setPartialWarning] = useState('');
@@ -55,6 +56,10 @@ export default function ReportsView() {
         setGoals(g.filter((goal) => goal.status !== 'archived'));
         setRecurring(r);
         setAnomalies(a || []);
+        if (!monthTouched.current) {
+          const monthsWithData = [...new Set(tx.map((t) => monthKeyOf(t.date)))].sort();
+          if (monthsWithData.length) setSelectedMonth(monthsWithData[monthsWithData.length - 1]);
+        }
         if (failedSections.length) setPartialWarning(`Some sections could not be loaded: ${failedSections.join(', ')}.`);
       })
       .catch((err) => setError(formatApiError(err, 'Could not load your financial summary.')))
@@ -151,9 +156,9 @@ export default function ReportsView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => setSelectedMonth(shiftMonth(selectedMonth, -1))} className="secondary-button text-xs" aria-label="Previous month">&larr;</button>
-          <input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} className="text-xs py-2 px-3 bg-white border border-slate-200 rounded-lg text-slate-700 outline-none" aria-label="Review month" />
-          <button onClick={() => setSelectedMonth(shiftMonth(selectedMonth, 1))} className="secondary-button text-xs" aria-label="Next month">&rarr;</button>
+          <button onClick={() => { monthTouched.current = true; setSelectedMonth(shiftMonth(selectedMonth, -1)); }} className="secondary-button text-xs" aria-label="Previous month">&larr;</button>
+          <input type="month" value={selectedMonth} onChange={(e) => { monthTouched.current = true; setSelectedMonth(e.target.value); }} className="text-xs py-2 px-3 bg-white border border-slate-200 rounded-lg text-slate-700 outline-none" aria-label="Review month" />
+          <button onClick={() => { monthTouched.current = true; setSelectedMonth(shiftMonth(selectedMonth, 1)); }} className="secondary-button text-xs" aria-label="Next month">&rarr;</button>
           <button onClick={() => window.print()} className="secondary-button text-xs" title="Open print dialog and choose 'Save as PDF'">
             <FileText size={14} /> Save as PDF
           </button>
