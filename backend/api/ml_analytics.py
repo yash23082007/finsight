@@ -133,33 +133,40 @@ def get_cashflow_forecast(
         .unstack(fill_value=0)
     )
 
-    if len(monthly_summary) < 3:
+    months_available = len(monthly_summary)
+    if months_available < 1:
         return {
             "available": False,
-            "message": "At least three months of recorded transactions are required for a historical trend estimate.",
-            "historical_months": len(monthly_summary),
+            "message": "Add dated income and expense transactions to generate a forecast.",
+            "historical_months": 0,
             "projections": [],
         }
     if not {"Income", "Expense"}.issubset(monthly_summary.columns):
         return {
             "available": False,
             "message": "Record both income and expense transactions before generating a cash-flow estimate.",
-            "historical_months": len(monthly_summary),
+            "historical_months": months_available,
             "projections": [],
         }
 
+    # With fewer than three months there is no trend to estimate — fall back to a
+    # flat historical average and label it preliminary instead of refusing outright.
+    preliminary = months_available < 3
     avg_expense = float(monthly_summary["Expense"].mean())
     avg_income = float(monthly_summary["Income"].mean())
     std_expense = float(monthly_summary["Expense"].std())
-    if np.isnan(std_expense):
-        std_expense = 0.0
+    if np.isnan(std_expense) or months_available == 1:
+        # A single month has no variability signal; use a wide fixed band.
+        std_expense = avg_expense * 0.35 if months_available == 1 else 0.0
 
+    band_z = 1.28 if not preliminary else 2.05  # wider band when history is thin
     projections = []
     for i in range(1, 4):
-        exp_proj = round(avg_expense * (1.0 + (i * 0.015)), 2)
+        drift = 0.0 if preliminary else i * 0.015
+        exp_proj = round(avg_expense * (1.0 + drift), 2)
         inc_proj = round(avg_income, 2)
-        lower_bound = round(max(0.0, exp_proj - (1.28 * std_expense)), 2)
-        upper_bound = round(exp_proj + (1.28 * std_expense), 2)
+        lower_bound = round(max(0.0, exp_proj - (band_z * std_expense)), 2)
+        upper_bound = round(exp_proj + (band_z * std_expense), 2)
         projections.append({
             "month": f"Next Month +{i}",
             "projected_income": inc_proj,
@@ -174,10 +181,16 @@ def get_cashflow_forecast(
 
     return {
         "available": True,
-        "historical_months": len(monthly_summary),
+        "preliminary": preliminary,
+        "historical_months": months_available,
         "projected_monthly_expense": round(avg_expense, 2),
         "projected_monthly_income": round(avg_income, 2),
         "projected_savings_rate": savings_rate,
         "projections": projections,
-        "confidence_level": "Approximate 80% range based on historical expense variability; not a guarantee.",
+        "confidence_level": (
+            f"Preliminary estimate from only {months_available} recorded month(s) — a flat average "
+            "with a wide range, not a trend. Add more history for a tighter estimate."
+            if preliminary else
+            "Approximate 80% range based on historical expense variability; not a guarantee."
+        ),
     }

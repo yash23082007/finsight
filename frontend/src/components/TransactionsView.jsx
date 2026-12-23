@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -27,12 +27,20 @@ const todayInputDate = () => {
 export default function TransactionsView({ onRefresh }) {
   const toast = useToast();
   const [transactions, setTransactions] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [dateFilter, setDateFilter] = useState('All');
+  const [nextCursor, setNextCursor] = useState(null);
+  const [cursorStack, setCursorStack] = useState([]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
@@ -40,7 +48,6 @@ export default function TransactionsView({ onRefresh }) {
   const [editForm, setEditForm] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [lastDeleted, setLastDeleted] = useState(null);
-  const [page, setPage] = useState(0);
   const undoTimer = useRef(null);
   const [splitTx, setSplitTx] = useState(null);
   const [splitParts, setSplitParts] = useState([]);
@@ -51,7 +58,12 @@ export default function TransactionsView({ onRefresh }) {
 
   useEffect(() => () => clearTimeout(undoTimer.current), []);
 
-  useEffect(() => { setPage(0); }, [search, typeFilter, categoryFilter, dateFilter]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => { resetLedger(); }, [debouncedSearch, typeFilter, categoryFilter, dateFilter]);
 
   // Import flow state
   const [uploadFile, setUploadFile] = useState(null);
@@ -72,15 +84,59 @@ export default function TransactionsView({ onRefresh }) {
     notes: '',
   });
 
-  const loadData = () => {
+  const ledgerQuery = (cursor) => {
+    const now = new Date();
+    const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let startDate = null;
+    if (dateFilter === '30 days') { const d = new Date(now); d.setDate(d.getDate() - 29); startDate = isoDay(d); }
+    if (dateFilter === '90 days') { const d = new Date(now); d.setDate(d.getDate() - 89); startDate = isoDay(d); }
+    if (dateFilter === 'This year') startDate = `${now.getFullYear()}-01-01`;
+    return {
+      cursor: cursor || null,
+      limit: PAGE_SIZE,
+      search: debouncedSearch,
+      type: typeFilter === 'All' ? null : typeFilter,
+      category: categoryFilter === 'All' ? null : categoryFilter,
+      start_date: startDate,
+      include_categories: true,
+    };
+  };
+
+  const fetchPage = (cursor, stack, index) => {
     setLoading(true);
     setError('');
-    api.get('/transactions')
+    api.post('/ledger/search', ledgerQuery(cursor))
       .then((res) => {
-        setTransactions(res.data);
+        const data = res.data || {};
+        setTransactions(data.items || []);
+        if (Array.isArray(data.categories)) setCategories(data.categories.filter(Boolean).sort());
+        setNextCursor(data.next_cursor || null);
+        setCursorStack(stack);
+        setPageIndex(index);
+        setSelectedIds(new Set());
       })
       .catch((err) => setError(formatApiError(err, 'Failed to load transactions')))
       .finally(() => setLoading(false));
+  };
+
+  const resetLedger = () => {
+    setCursorStack([]);
+    setPageIndex(0);
+    setNextCursor(null);
+    fetchPage(null, [], 0);
+  };
+
+  const loadData = resetLedger;
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    fetchPage(nextCursor, [...cursorStack, nextCursor], pageIndex + 1);
+  };
+
+  const goPrev = () => {
+    if (pageIndex === 0) return;
+    const prevCursor = pageIndex === 1 ? null : cursorStack[pageIndex - 1];
+    fetchPage(prevCursor, cursorStack.slice(0, -1), pageIndex - 1);
   };
 
   const loadBatches = () => {
@@ -90,42 +146,9 @@ export default function TransactionsView({ onRefresh }) {
   };
 
   useEffect(() => {
-    loadData();
     loadBatches();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const categories = useMemo(() => {
-    const set = new Set();
-    transactions.forEach((tx) => {
-      if (tx.category) set.add(tx.category);
-    });
-    return Array.from(set).sort();
-  }, [transactions]);
-
-  const filtered = useMemo(() => {
-    const now = new Date();
-    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (dateFilter === '30 days') cutoff.setDate(cutoff.getDate() - 29);
-    if (dateFilter === '90 days') cutoff.setDate(cutoff.getDate() - 89);
-    if (dateFilter === 'This year') cutoff.setMonth(0, 1);
-    const cutoffDate = dateFilter === 'All' ? '' : [
-      cutoff.getFullYear(),
-      String(cutoff.getMonth() + 1).padStart(2, '0'),
-      String(cutoff.getDate()).padStart(2, '0'),
-    ].join('-');
-
-    return transactions.filter((tx) => {
-      if (typeFilter !== 'All' && tx.type !== typeFilter) return false;
-      if (categoryFilter !== 'All' && tx.category !== categoryFilter) return false;
-      if (cutoffDate && tx.date < cutoffDate) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const text = `${tx.description} ${tx.merchant || ''} ${tx.category || ''} ${tx.notes || ''}`.toLowerCase();
-        if (!text.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [transactions, typeFilter, categoryFilter, search, dateFilter]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -172,9 +195,40 @@ export default function TransactionsView({ onRefresh }) {
   };
 
   const PAGE_SIZE = 50;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount - 1);
-  const pagedTransactions = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+
+  const toggleSelected = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const allPageSelected = transactions.length > 0 && transactions.every((tx) => selectedIds.has(tx.id));
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) transactions.forEach((tx) => next.delete(tx.id));
+      else transactions.forEach((tx) => next.add(tx.id));
+      return next;
+    });
+  };
+
+  const handleBulkCategory = async () => {
+    if (!bulkCategory.trim() || selectedIds.size === 0) return;
+    setBulkBusy(true);
+    try {
+      await api.patch('/ledger/category', { ids: Array.from(selectedIds), category: bulkCategory.trim() });
+      toast.success(`Updated category for ${selectedIds.size} transaction${selectedIds.size === 1 ? '' : 's'}`);
+      setBulkCategory('');
+      resetLedger();
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      toast.error(formatApiError(err, 'Could not update categories'));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const handleUpdate = async (e) => {
     e.preventDefault();
@@ -481,12 +535,44 @@ export default function TransactionsView({ onRefresh }) {
         </div>
       )}
 
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs">
+          <span className="font-semibold text-indigo-900">{selectedIds.size} selected</span>
+          <select
+            value={bulkCategory}
+            onChange={(e) => setBulkCategory(e.target.value)}
+            className="text-xs py-1.5 px-2 bg-white border border-indigo-200 rounded-md text-slate-700 outline-none"
+          >
+            <option value="">Set category…</option>
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <button
+            onClick={handleBulkCategory}
+            disabled={!bulkCategory.trim() || bulkBusy}
+            className="primary-button text-xs"
+          >
+            {bulkBusy ? 'Applying…' : 'Apply to selected'}
+          </button>
+          <button onClick={() => setSelectedIds(new Set())} className="text-slate-500 hover:text-slate-700 font-semibold">
+            Clear
+          </button>
+        </div>
+      )}
+
       {/* Transactions Table Panel */}
       <div className="panel p-0 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="data-table">
             <thead>
               <tr>
+                <th className="w-8">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={toggleSelectPage}
+                    aria-label="Select all transactions on this page"
+                  />
+                </th>
                 <th>Date</th>
                 <th>Narration & Merchant</th>
                 <th>Category</th>
@@ -498,13 +584,21 @@ export default function TransactionsView({ onRefresh }) {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-slate-500" role="status">
+                  <td colSpan={7} className="py-8 text-center text-xs text-slate-500" role="status">
                     Loading transactions...
                   </td>
                 </tr>
               )}
-              {pagedTransactions.map((tx) => (
-                <tr key={tx.id}>
+              {transactions.map((tx) => (
+                <tr key={tx.id} className={selectedIds.has(tx.id) ? 'bg-indigo-50/50' : ''}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(tx.id)}
+                      onChange={() => toggleSelected(tx.id)}
+                      aria-label={`Select transaction ${tx.description || tx.id}`}
+                    />
+                  </td>
                   <td className="text-xs text-slate-500 whitespace-nowrap">{tx.date}</td>
                   <td>
                     <div className="font-semibold text-slate-900 text-xs">
@@ -562,9 +656,9 @@ export default function TransactionsView({ onRefresh }) {
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 && !loading && (
+              {transactions.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-xs text-slate-400">
                     No transactions match your search or filter criteria.
                   </td>
                 </tr>
@@ -572,24 +666,24 @@ export default function TransactionsView({ onRefresh }) {
             </tbody>
           </table>
         </div>
-        {filtered.length > PAGE_SIZE && (
+        {(transactions.length > 0 || nextCursor || pageIndex > 0) && (
           <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-500">
             <span>
-              Showing {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, filtered.length)} of {filtered.length} transactions
+              Page {pageIndex + 1} · {transactions.length} transaction{transactions.length === 1 ? '' : 's'} shown
+              {nextCursor ? ' · more available' : ''}
             </span>
             <div className="flex items-center gap-2">
               <button
                 className="secondary-button text-xs"
-                disabled={safePage === 0}
-                onClick={() => setPage(safePage - 1)}
+                disabled={pageIndex === 0 || loading}
+                onClick={goPrev}
               >
                 Previous
               </button>
-              <span className="font-semibold text-slate-700">{safePage + 1} / {pageCount}</span>
               <button
                 className="secondary-button text-xs"
-                disabled={safePage >= pageCount - 1}
-                onClick={() => setPage(safePage + 1)}
+                disabled={!nextCursor || loading}
+                onClick={goNext}
               >
                 Next
               </button>

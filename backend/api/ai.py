@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.core.deps import current_user, get_db
+from backend.core.user_rate_limit import copilot_limiter, user_bucket
 from backend.services.analytics_service import (
     detect_spending_anomalies,
     filter_dismissed_anomalies,
@@ -39,6 +40,7 @@ def copilot_chat(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> AICoPilotResponse:
+    copilot_limiter.check(user_bucket(user, "copilot"))
     result = _copilot_dispatch(payload, db, user)
     polished = polish_reply(payload.message, result.reply, result.evidence)
     if polished:
@@ -163,34 +165,42 @@ def _copilot_dispatch(
     # 4. Forecast / Future projection
     elif any(k in query for k in ("forecast", "future", "next month", "estimate", "project")):
         monthly_history = summary["monthly"]
-        if len(monthly_history) < 3:
+        if len(monthly_history) < 1:
             reply = (
-                "I need at least three recorded months of transactions before I can provide a historical trend estimate. "
+                "I need at least one recorded month of transactions before I can provide a cash-flow estimate. "
                 "No forecast or confidence range is available yet."
             )
-            evidence = {"historical_months": len(monthly_history), "forecast_available": False}
+            evidence = {"historical_months": 0, "forecast_available": False}
         elif not any(month["income"] > 0 for month in monthly_history) or not any(
             month["expenses"] > 0 for month in monthly_history
         ):
             reply = "Record both income and expense transactions before requesting a cash-flow estimate. No amounts have been inferred."
             evidence = {"historical_months": len(monthly_history), "forecast_available": False}
         else:
-            recent_months = monthly_history[-3:]
-            month_count = Decimal(len(recent_months))
-            inc = sum((Decimal(str(month["income"])) for month in recent_months), Decimal("0.00")) / month_count
-            exp = sum((Decimal(str(month["expenses"])) for month in recent_months), Decimal("0.00")) / month_count
+            window = monthly_history if len(monthly_history) < 3 else monthly_history[-3:]
+            month_count = Decimal(len(window))
+            inc = sum((Decimal(str(month["income"])) for month in window), Decimal("0.00")) / month_count
+            exp = sum((Decimal(str(month["expenses"])) for month in window), Decimal("0.00")) / month_count
             proj_sav = inc - exp
-            reply = (
-                f"Across your last three recorded months, average monthly income was **₹{inc:,.2f}** and average "
-                f"monthly expenses were **₹{exp:,.2f}**, for an average net cash flow of **₹{proj_sav:,.2f}**. "
-                "This is a simple historical average, not a predictive model or guarantee."
-            )
+            if len(window) < 3:
+                reply = (
+                    f"Across your {len(window)} recorded month(s), average monthly income was **₹{inc:,.2f}** and average "
+                    f"monthly expenses were **₹{exp:,.2f}**, for an average net cash flow of **₹{proj_sav:,.2f}**. "
+                    "This is a preliminary flat average — with under three months of history there is no trend to estimate yet."
+                )
+            else:
+                reply = (
+                    f"Across your last three recorded months, average monthly income was **₹{inc:,.2f}** and average "
+                    f"monthly expenses were **₹{exp:,.2f}**, for an average net cash flow of **₹{proj_sav:,.2f}**. "
+                    "This is a simple historical average, not a predictive model or guarantee."
+                )
             evidence = {
-                "historical_months_used": [month["month"] for month in recent_months],
+                "historical_months_used": [month["month"] for month in window],
                 "average_monthly_income": float(inc),
                 "average_monthly_expense": float(exp),
                 "average_monthly_net_cash_flow": float(proj_sav),
                 "forecast_available": True,
+                "preliminary": len(window) < 3,
             }
         return AICoPilotResponse(
             reply=reply,

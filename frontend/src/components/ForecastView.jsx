@@ -47,6 +47,11 @@ export default function ForecastView() {
             <span className="text-xs font-bold text-teal-400 uppercase tracking-wider">
               Historical Trend Estimate
             </span>
+            {forecast.preliminary && (
+              <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold align-middle">
+                Preliminary — limited history
+              </span>
+            )}
             <h2 className="text-2xl font-extrabold mt-1 text-white">Cash-Flow Estimate & Projections</h2>
             <p className="text-xs text-slate-300 mt-1 max-w-xl">
               A simple estimate based on recorded monthly activity. Historical variability is shown as a range, not a guarantee.

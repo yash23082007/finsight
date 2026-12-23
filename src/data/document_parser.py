@@ -232,38 +232,100 @@ class DocumentParser:
         lines = [line.strip() for line in all_text.splitlines() if line.strip()]
         records = []
 
-        # Regex for common Indian statement line formats:
-        # Example: 15/10/2026 UPI/Zomato/12345 450.00 Dr 12500.00
-        # or: 2026-10-15 Salary Credited 50000.00 Cr
+        # Date forms seen across Indian bank statements:
+        # 15/10/2026, 2026-10-15, 15-10-26, 15 Oct 2026, Oct 15, 2026
+        date_alt = (
+            r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"
+            r"|\d{4}[/-]\d{1,2}[/-]\d{1,2}"
+            r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{2,4}"
+            r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{2,4}"
+        )
+        # Optional time (14:32 / 2:32 PM) may follow the date.
+        time_alt = r"(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?)?"
+        # Amount: ₹/$ optional, Indian or international digit grouping, optional decimals.
+        amount_alt = r"[₹$€]?\s*\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|[₹$€]?\s*\d+(?:\.\d+)?"
+        type_alt = r"(?:dr|cr|debit|credit|withdrawal|deposit|expense|income)"
+
         line_pattern = re.compile(
-            r"^(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\s+(.+?)\s+([₹$€]?\s*[\d,]+\.?\d*)\s*(dr|cr|expense|income)?\b",
+            rf"^({date_alt}){time_alt}\s+(.+?)\s+({amount_alt})\s*({type_alt})?\b",
+            re.IGNORECASE,
+        )
+        # Some statements put the marker before the amount: "... 450.00 Dr" is covered
+        # above; also handle "Dr 450.00" / "Cr 50000.00" prefixes.
+        prefixed_pattern = re.compile(
+            rf"^({date_alt}){time_alt}\s+(.+?)\s+({type_alt})\s+({amount_alt})\b",
             re.IGNORECASE,
         )
 
-        for line in lines:
-            match = line_pattern.search(line)
-            if match:
-                dt_str, desc, amt_str, type_str = match.groups()
-                amt_clean = re.sub(r"[^\d.]", "", amt_str)
-                if not amt_clean:
-                    continue
+        def _to_date(value: str):
+            for fmt in (
+                "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y",
+                "%Y-%m-%d", "%Y/%m/%d", "%Y/%m/%y",
+                "%d %b %Y", "%d %B %Y", "%d %b %y", "%d %B %y",
+                "%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y",
+                "%b %d, %y", "%B %d, %y",
+            ):
                 try:
-                    amt = Decimal(amt_clean)
-                    if not amt.is_finite():
-                        continue
-                except (InvalidOperation, ValueError):
+                    return datetime.strptime(value.strip(), fmt).date().isoformat()
+                except ValueError:
                     continue
+            return value.strip()
 
+        for line in lines:
+            # Prefer the standard "amount then Dr/Cr" layout; it keeps the
+            # transaction amount ahead of any trailing balance column. Only
+            # fall back to the prefixed "Dr 500.00" layout when the standard
+            # pattern found no type marker (or did not match at all).
+            match = line_pattern.search(line)
+            prefixed = False
+            if match and match.group(4):
+                pass
+            else:
+                alt = prefixed_pattern.search(line)
+                if alt:
+                    match, prefixed = alt, True
+            if not match:
+                continue
+            dt_str, desc = match.group(1), match.group(2)
+            if prefixed:
+                type_str, amt_str = match.group(3), match.group(4)
+            else:
+                amt_str, type_str = match.group(3), match.group(4)
+
+            amt_clean = re.sub(r"[^\d.]", "", amt_str)
+            if not amt_clean or amt_clean.count(".") > 1:
+                continue
+            try:
+                amt = Decimal(amt_clean)
+                if not amt.is_finite():
+                    continue
+            except (InvalidOperation, ValueError):
+                continue
+
+            # Guard against reference/account numbers being read as amounts:
+            # a long digit string with no decimal point and no Dr/Cr marker is
+            # almost always a UPI reference or account number, not money.
+            digits_only = re.sub(r"\D", "", amt_str)
+            has_decimal = "." in amt_str
+            if not type_str and not has_decimal and len(digits_only) > 9:
+                continue
+            # Sanity ceiling: no legitimate retail transaction exceeds ~1e8.
+            if amt > Decimal("100000000"):
+                continue
+
+            marker = (type_str or "").lower()
+            tx_type = "Expense"
+            if marker in ("cr", "credit", "income", "deposit"):
+                tx_type = "Income"
+            elif marker in ("dr", "debit", "withdrawal", "expense"):
                 tx_type = "Expense"
-                if type_str:
-                    tx_type = "Income" if type_str.lower() in ("cr", "income", "credit") else "Expense"
 
-                records.append({
-                    "date": dt_str,
-                    "description": desc.strip(),
-                    "amount": amt,
-                    "type": tx_type,
-                })
+            records.append({
+                "date": _to_date(dt_str),
+                "description": desc.strip(),
+                "amount": amt,
+                "type": tx_type,
+            })
 
         if not records:
             raise ValueError(

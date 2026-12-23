@@ -405,7 +405,7 @@ def test_forecast_and_copilot_do_not_invent_values_without_history(client):
     copilot = client.post("/api/ai/copilot", json={"message": "Estimate my next month cash flow"})
     assert copilot.status_code == 200
     assert copilot.json()["evidence"]["forecast_available"] is False
-    assert "three recorded months" in copilot.json()["reply"]
+    assert "at least one recorded month" in copilot.json()["reply"]
     assert "50,000" not in copilot.json()["reply"]
 
 

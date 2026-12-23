@@ -22,6 +22,7 @@ from backend.schemas.transactions import (
     TransactionSplitRequest,
     TransactionUpdate,
 )
+from backend.core.user_rate_limit import import_limiter, user_bucket
 from backend.services.data_service import dataframe_for
 from src.data.cleaner import DataCleaner
 from src.data.document_parser import DocumentParser, MerchantNormalizer
@@ -551,6 +552,7 @@ async def preview_statement(
     file: UploadFile = File(...),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
+    import_limiter.check(user_bucket(user, "import"))
     frame, filename = await parse_uploaded_file(file)
     cleaned, report = DataCleaner.clean_data(frame)
     credits_total, debits_total = _credit_debit_totals(cleaned)
@@ -608,6 +610,7 @@ async def import_statement(
 ) -> dict[str, Any]:
     if not confirm:
         raise HTTPException(status_code=409, detail="Preview the statement and confirm the import before saving transactions")
+    import_limiter.check(user_bucket(user, "import"))
     frame, filename = await parse_uploaded_file(file)
     batch_id = f"batch_{uuid.uuid4().hex[:12]}"
     return load_dataframe(db, frame, user, batch_id=batch_id, source_filename=filename)

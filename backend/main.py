@@ -14,6 +14,7 @@ from backend.api.ai import router as ai_router
 from backend.api.analytics import router as analytics_router
 from backend.api.auth import router as auth_router
 from backend.api.budgets import router as budgets_router
+from backend.api.ledger import router as ledger_router
 from backend.api.ml_analytics import router as ml_analytics_router
 from backend.api.monetization import router as monetization_router
 from backend.api.planning import router as planning_router
@@ -140,6 +141,7 @@ def health() -> dict[str, str]:
 # Include domain routers
 app.include_router(auth_router)
 app.include_router(transactions_router)
+app.include_router(ledger_router)
 app.include_router(budgets_router)
 app.include_router(analytics_router)
 app.include_router(planning_router)
