@@ -30,15 +30,13 @@ const EXPENSE_TEMPLATES = [
   { merchant: 'SampleFuel Station', category: 'Transport', min: 400, max: 1500, method: 'Card' },
 ];
 
-function buildDemoTransactions() {
+export function buildDemoTransactions(today = new Date()) {
   const rows = [];
-  const today = new Date();
+
   today.setHours(0, 0, 0, 0);
 
-  // ~6 months of history: salary on the 1st, rent on the 3rd, then
-  // a realistic scatter of everyday spending. Six months is enough
-  // for the forecast, trend charts, and monthly reports to have data.
-  for (let monthOffset = 5; monthOffset >= 0; monthOffset -= 1) {
+  // Multiple purchases may share a day, including on the first of the month.
+  for (let monthOffset = 3; monthOffset >= 0; monthOffset -= 1) {
     const base = new Date(today.getFullYear(), today.getMonth() - monthOffset, 1);
     const daysInMonth = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
     const lastDay = monthOffset === 0 ? today.getDate() : daysInMonth;
@@ -65,11 +63,14 @@ function buildDemoTransactions() {
     });
 
     const spendCount = monthOffset === 0 ? 14 : 26;
-    const usedDays = new Set([1, 3]);
+    rows.push({ date: iso(base), merchant: 'DemoFlix', description: 'Streaming plan',
+      type: 'Expense', category: 'Entertainment', amount: 399, payment_method: 'Card' });
+    for (let i = 1; i <= Math.min(lastDay, 10); i++) {
+      rows.push({ date: iso(new Date(base.getFullYear(), base.getMonth(), i)), merchant: 'Sample Cafe',
+        description: 'Tea break', type: 'Expense', category: 'Dining', amount: 75, payment_method: 'UPI' });
+    }
     for (let i = 0; i < spendCount; i += 1) {
-      let day = Math.floor(between(2, lastDay));
-      while (usedDays.has(day)) day = Math.floor(between(2, lastDay));
-      usedDays.add(day);
+      const day = Math.floor(between(1, lastDay + 1));
       const template = pick(EXPENSE_TEMPLATES);
       const amount = Math.round(between(template.min, template.max) * 100) / 100;
       rows.push({
@@ -85,8 +86,7 @@ function buildDemoTransactions() {
     }
   }
 
-  return rows.sort((a, b) => (a.date < b.date ? 1 : -1));
+  return rows.sort((a, b) => (b.date.localeCompare(a.date)));
 }
 
 export const DEMO_TRANSACTIONS = buildDemoTransactions();
-export const DEMO_NOTE = 'Demo data — fictional sample transactions shown for preview only. Nothing is saved to your account unless you choose to copy it.';

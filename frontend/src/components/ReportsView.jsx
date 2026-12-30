@@ -1,6 +1,7 @@
+import { matchesBudget } from '../rules';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Download, FileText, Info } from 'lucide-react';
-import api, { formatApiError } from '../api';
+import { formatApiError } from '../api';
 import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -24,7 +25,7 @@ const monthLabel = (key) => {
   return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 };
 
-export default function ReportsView() {
+export default function ReportsView({ api }) {
   const toast = useToast();
   const [transactions, setTransactions] = useState([]);
   const [budgets, setBudgets] = useState([]);
@@ -93,7 +94,7 @@ export default function ReportsView() {
     const budgetRows = budgets.map((b) => {
       const limit = Number(b.amount || 0);
       const spent = monthTx
-        .filter((tx) => tx.type === 'Expense' && (tx.category || '').toLowerCase() === (b.category || '').toLowerCase())
+        .filter((tx) => tx.type === 'Expense' && matchesBudget(tx.category,b.category))
         .reduce((s, tx) => s + Number(tx.amount || 0), 0);
       return { ...b, limit, spent, pct: limit > 0 ? Math.round((spent / limit) * 100) : 0, over: spent > limit };
     });
@@ -115,7 +116,7 @@ export default function ReportsView() {
     goals.filter((g) => Number(g.target_amount) > Number(g.current_amount)).slice(0, 1).forEach((g) => actions.push({ icon: CheckCircle2, text: `Goal "${g.title}" is at ${Math.round((Number(g.current_amount) / Number(g.target_amount)) * 100)}% of its target.` }));
 
     return {
-      monthTx, prevMonth, income, expenses, savingsRate, prevSavingsRate,
+      hasComparison: !!(monthTx.length && prevTx.length), monthTx, prevMonth, income, expenses, savingsRate, prevSavingsRate,
       prevIncome, prevExpenses, byCategory, prevByCategory, budgetRows, largest,
       fixedTotal, flexibleTotal, fixedShare,
       actions: actions.slice(0, 3),
@@ -123,7 +124,7 @@ export default function ReportsView() {
   }, [transactions, budgets, goals, recurring, selectedMonth]);
 
   const delta = (current, previous) => {
-    if (!previous) return null;
+    if (!review.hasComparison) return null;
     const diff = current - previous;
     return { diff, pct: previous !== 0 ? (diff / Math.abs(previous)) * 100 : null };
   };
@@ -144,7 +145,7 @@ export default function ReportsView() {
     }
   };
 
-  const hasData = transactions.length > 0;
+  const hasData = review.monthTx.length > 0;
 
   return (
     <div className="space-y-6">
@@ -174,7 +175,7 @@ export default function ReportsView() {
 
       {!loading && !hasData && (
         <div className="panel py-12 text-center text-xs text-slate-400">
-          No recorded transactions for {monthLabel(selectedMonth)} or the previous month. Add transactions or import a statement first.
+          No recorded transactions for {monthLabel(selectedMonth)}. Add transactions or import a statement first.
         </div>
       )}
 
@@ -184,7 +185,7 @@ export default function ReportsView() {
             <div className="panel-heading">
               <div>
                 <h2>{monthLabel(selectedMonth)} at a glance</h2>
-                <p>Compared with {monthLabel(review.prevMonth)}. All figures are computed from recorded transactions.</p>
+                <p>{review.hasComparison && <>Compared with {monthLabel(review.prevMonth)}.</>} All figures are computed from recorded transactions.</p>
               </div>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs mt-3">

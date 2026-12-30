@@ -256,6 +256,13 @@ def update_alert_preferences(
     return prefs
 
 
+def _budget_spending(totals: dict[str, Decimal], category: str) -> Decimal:
+    """Include descendants in budgets assigned to a parent category."""
+    key = category.strip().casefold()
+    return sum((amount for path, amount in totals.items()
+                if path == key or path.startswith(key + " → ")), Decimal("0.00"))
+
+
 @router.get("/alerts", response_model=list[AlertResponse])
 def get_alerts(
     db: Session = Depends(get_db),
@@ -301,7 +308,7 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
             budget_amount = budget["amount"]
             if budget_amount <= 0:
                 continue
-            total_spent = spending_by_category.get(str(budget["category"]).casefold(), Decimal("0.00"))
+            total_spent = _budget_spending(spending_by_category, budget["category"])
             utilization = total_spent / budget_amount
             if utilization >= threshold:
                 percentage = int((utilization * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -342,7 +349,7 @@ def evaluate_and_seed_alerts(db: Session | None, user: User | dict[str, Any]) ->
         .all()
     }
     for b in budgets:
-        total_spent = spending_by_category.get(str(b.category).casefold(), Decimal("0.00"))
+        total_spent = _budget_spending(spending_by_category, b.category)
         if b.amount > 0:
             utilization = float(total_spent / b.amount)
             if utilization >= float(threshold):

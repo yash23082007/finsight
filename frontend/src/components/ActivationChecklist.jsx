@@ -4,9 +4,11 @@ import { CheckCircle2, Circle, X } from 'lucide-react';
 import api from '../api';
 import { useToast } from './Toast';
 
-const DISMISS_KEY = 'finsight-checklist-dismissed';
 
-export default function ActivationChecklist({ hasTransactions }) {
+
+export default function ActivationChecklist({ userId, hasTransactions }) {
+  const DISMISS_KEY = 'finsight-checklist-dismissed.'+userId;
+  const [imported,setImported] = useState(false);
   const toast = useToast();
   const [dismissed, setDismissed] = useState(() => {
     try { return localStorage.getItem(DISMISS_KEY) === '1'; } catch { return false; }
@@ -17,6 +19,7 @@ export default function ActivationChecklist({ hasTransactions }) {
 
   useEffect(() => {
     if (dismissed) return;
+    api.get('/import/batches').then(({data})=>setImported(data.some(batch=>batch.inserted_records>0 && batch.status !== 'rolled_back'))).catch(()=>{});
     api.get('/budgets').then((res) => setBudgetCount(res.data.length)).catch(() => toast.error('Could not check your budgets.'));
     api.get('/goals').then((res) => setGoalCount(res.data.length)).catch(() => toast.error('Could not check your goals.'));
   }, [dismissed]);
@@ -25,7 +28,7 @@ export default function ActivationChecklist({ hasTransactions }) {
 
   const steps = [
     { label: 'Add your first transaction or income', done: hasTransactions, action: () => navigate('/transactions') },
-    { label: 'Import a bank or UPI statement', done: false, action: () => navigate('/import-data') },
+    { label: 'Import a bank or UPI statement', done: imported, action: () => navigate('/import-data') },
     { label: 'Set a monthly category budget', done: budgetCount > 0, action: () => navigate('/budget') },
     { label: 'Create a savings goal', done: goalCount > 0, action: () => navigate('/goals') },
   ];

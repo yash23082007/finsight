@@ -91,6 +91,12 @@ class HealthScoreCalculator:
         return {
             "available": True,
             "score": round(total_score),
+            "ratios": [round(savings_rate, 2), round(e_ratio, 2)],
+            "points": {
+                "Savings Rate": round(sr_score, 2),
+                "Expense Control": round(er_score, 2),
+                "Consistency": round(consistency_score, 2),
+            },
             "confidence": "low" if limited_data else "medium",
             "components": {
                 "Savings Rate": round(sr_score / 40 * 100),

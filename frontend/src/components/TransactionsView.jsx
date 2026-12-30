@@ -1,3 +1,5 @@
+import TransactionForm from './TransactionForm';
+import Modal from './Modal';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownRight,
@@ -15,16 +17,11 @@ import {
   AlertTriangle,
   Scissors,
 } from 'lucide-react';
-import api, { formatApiError } from '../api';
+import { formatApiError } from '../api';
 import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
-const todayInputDate = () => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-};
-
-export default function TransactionsView({ onRefresh }) {
+export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
   const toast = useToast();
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -45,8 +42,6 @@ export default function TransactionsView({ onRefresh }) {
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
-  const [editForm, setEditForm] = useState(null);
-  const [savingEdit, setSavingEdit] = useState(false);
   const [lastDeleted, setLastDeleted] = useState(null);
   const undoTimer = useRef(null);
   const [splitTx, setSplitTx] = useState(null);
@@ -63,7 +58,7 @@ export default function TransactionsView({ onRefresh }) {
     return () => clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => { resetLedger(); }, [debouncedSearch, typeFilter, categoryFilter, dateFilter]);
+
 
   // Import flow state
   const [uploadFile, setUploadFile] = useState(null);
@@ -72,17 +67,9 @@ export default function TransactionsView({ onRefresh }) {
   const [importing, setImporting] = useState(false);
   const [importSuccess, setImportSuccess] = useState('');
 
-  // Add transaction form state
-  const [newTx, setNewTx] = useState({
-    date: todayInputDate(),
-    description: '',
-    amount: '',
-    type: 'Expense',
-    category: 'Other',
-    merchant: '',
-    payment_method: 'UPI',
-    notes: '',
-  });
+  const [sort,setSort] = useState({sort_by:'date',direction:'desc'});
+  const sequence = useRef(0);
+  useEffect(() => { resetLedger(); }, [debouncedSearch, typeFilter, categoryFilter, dateFilter, sort]);
 
   const ledgerQuery = (cursor) => {
     const now = new Date();
@@ -92,6 +79,7 @@ export default function TransactionsView({ onRefresh }) {
     if (dateFilter === '90 days') { const d = new Date(now); d.setDate(d.getDate() - 89); startDate = isoDay(d); }
     if (dateFilter === 'This year') startDate = `${now.getFullYear()}-01-01`;
     return {
+      ...sort,
       cursor: cursor || null,
       limit: PAGE_SIZE,
       search: debouncedSearch,
@@ -103,10 +91,12 @@ export default function TransactionsView({ onRefresh }) {
   };
 
   const fetchPage = (cursor, stack, index) => {
+    const current = ++sequence.current;
     setLoading(true);
     setError('');
     api.post('/ledger/search', ledgerQuery(cursor))
       .then((res) => {
+        if (current !== sequence.current) return;
         const data = res.data || {};
         setTransactions(data.items || []);
         if (Array.isArray(data.categories)) setCategories(data.categories.filter(Boolean).sort());
@@ -115,8 +105,8 @@ export default function TransactionsView({ onRefresh }) {
         setPageIndex(index);
         setSelectedIds(new Set());
       })
-      .catch((err) => setError(formatApiError(err, 'Failed to load transactions')))
-      .finally(() => setLoading(false));
+      .catch(err => { if (current === sequence.current) setError(formatApiError(err, "Failed to load transactions")); })
+      .finally(() => { if (current === sequence.current) setLoading(false); });
   };
 
   const resetLedger = () => {
@@ -135,7 +125,7 @@ export default function TransactionsView({ onRefresh }) {
 
   const goPrev = () => {
     if (pageIndex === 0) return;
-    const prevCursor = pageIndex === 1 ? null : cursorStack[pageIndex - 1];
+    const prevCursor = pageIndex === 1 ? null : cursorStack[pageIndex - 2];
     fetchPage(prevCursor, cursorStack.slice(0, -1), pageIndex - 1);
   };
 
@@ -149,50 +139,6 @@ export default function TransactionsView({ onRefresh }) {
     loadBatches();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const handleCreate = async (e) => {
-    e.preventDefault();
-    try {
-      await api.post('/transactions', {
-        ...newTx,
-        amount: Number(newTx.amount),
-      });
-      setShowAddModal(false);
-      setNewTx({
-        date: todayInputDate(),
-        description: '',
-        amount: '',
-        type: 'Expense',
-        category: 'Other',
-        merchant: '',
-        payment_method: 'UPI',
-        notes: '',
-      });
-      loadData();
-      if (onRefresh) onRefresh();
-    } catch (err) {
-      toast.error(formatApiError(err, 'Could not save transaction'));
-    }
-  };
-
-  const openEdit = (tx) => {
-    setEditingTx(tx);
-    setEditForm({
-      date: tx.date,
-      description: tx.description || '',
-      amount: String(tx.amount),
-      type: tx.type || 'Expense',
-      category: tx.category || 'Other',
-      merchant: tx.merchant || '',
-      payment_method: tx.payment_method || 'Other',
-      notes: tx.notes || '',
-    });
-  };
-
-  const closeEdit = () => {
-    setEditingTx(null);
-    setEditForm(null);
-  };
 
   const PAGE_SIZE = 50;
 
@@ -230,28 +176,15 @@ export default function TransactionsView({ onRefresh }) {
     }
   };
 
-  const handleUpdate = async (e) => {
-    e.preventDefault();
-    if (!editingTx) return;
-    const original = editingTx;
-    setSavingEdit(true);
-    try {
-      await api.put(`/transactions/${editingTx.id}`, {
-        ...editForm,
-        amount: Number(editForm.amount),
-      });
-      closeEdit();
-      loadData();
-      if (onRefresh) onRefresh();
-      toast.success('Transaction updated', {
-        label: 'Undo',
-        onClick: () => undoEdit(original),
-      });
-    } catch (err) {
-      toast.error(formatApiError(err, 'Could not update transaction'));
-    } finally {
-      setSavingEdit(false);
+  const saveTransaction = async payload => {
+    if (editingTx) {
+      await api.put('/transactions/' + editingTx.id, payload);
+      toast.success('Transaction updated', { label:'Undo', onClick:()=>undoEdit(editingTx) });
+    } else {
+      await api.post('/transactions', payload);
     }
+    loadData();
+    onRefresh();
   };
 
   const undoEdit = async (original) => {
@@ -489,20 +422,20 @@ export default function TransactionsView({ onRefresh }) {
           </select>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          {!demoMode && <button
             onClick={() => setShowBatchesModal(true)}
             className="secondary-button text-xs"
             title="Import History & Rollback"
           >
             <RotateCcw size={14} /> Batches ({batches.length})
-          </button>
+          </button>}
           <button onClick={handleExportCsv} className="secondary-button text-xs" title="Export CSV">
-            <Download size={14} /> Export
+            <Download size={14} /> Export CSV
           </button>
-          <button onClick={() => setShowImportModal(true)} className="secondary-button text-xs">
+          {!demoMode && <button onClick={() => setShowImportModal(true)} className="secondary-button text-xs">
             <Upload size={14} /> Import Statement
-          </button>
+          </button> }
           <button onClick={() => setShowAddModal(true)} className="primary-button text-xs">
             <Plus size={14} /> Add Transaction
           </button>
@@ -573,11 +506,15 @@ export default function TransactionsView({ onRefresh }) {
                     aria-label="Select all transactions on this page"
                   />
                 </th>
-                <th>Date</th>
-                <th>Narration & Merchant</th>
-                <th>Category</th>
-                <th>Method</th>
-                <th className="text-right">Amount</th>
+                {[['date','Date'],['description','Narration & Merchant'],['category','Category'],['payment_method','Method'],['amount','Amount']].map(([field,label])=>{
+                  const active = sort.sort_by === field;
+                  const asc = sort.direction === 'asc';
+                  return <th key={field} aria-sort={active ? (asc ? 'ascending' : 'descending') : 'none'}>
+                    <button onClick={()=>setSort({sort_by:field,direction:active && asc ? 'desc' : 'asc'})}>
+                      {label} <span aria-hidden="true">{active ? (asc ? '↑' : '↓') : '↕'}</span>
+                    </button>
+                  </th>;
+                })}
                 <th className="text-center w-16">Action</th>
               </tr>
             </thead>
@@ -585,7 +522,7 @@ export default function TransactionsView({ onRefresh }) {
               {loading && (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-xs text-slate-500" role="status">
-                    Loading transactions...
+                    <span className="sr-only">Loading transactions…</span><div className="ledger-skeleton"/>
                   </td>
                 </tr>
               )}
@@ -629,11 +566,11 @@ export default function TransactionsView({ onRefresh }) {
                       tx.type === 'Income' ? 'text-emerald-600' : 'text-slate-900'
                     }`}
                   >
-                    {tx.type === 'Income' ? '+' : '-'} {currency.format(tx.amount)}
+                    {tx.type === 'Income' ? '+' : '-'}{currency.format(tx.amount)}
                   </td>
                   <td className="text-center whitespace-nowrap">
                     <button
-                      onClick={() => openEdit(tx)}
+                      onClick={() => setEditingTx(tx)}
                       className="text-slate-400 hover:text-indigo-600 transition p-1"
                       title="Edit transaction"
                     >
@@ -656,10 +593,12 @@ export default function TransactionsView({ onRefresh }) {
                   </td>
                 </tr>
               ))}
-              {transactions.length === 0 && !loading && (
+              {transactions.length === 0 && !error && !loading && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-xs text-slate-400">
-                    No transactions match your search or filter criteria.
+                    {debouncedSearch || [typeFilter,categoryFilter,dateFilter].some(f=>f !== 'All')
+                      ? 'No transactions match your search or filters.'
+                      : <>Add your first transaction or <a className="text-button" href="#/import-data">import CSV</a>.</>}
                   </td>
                 </tr>
               )}
@@ -694,7 +633,7 @@ export default function TransactionsView({ onRefresh }) {
 
       {/* ADD TRANSACTION MODAL */}
       {splitTx && (
-        <div className="modal-backdrop">
+        <Modal title="Split transaction" onClose={()=>{setSplitTx(null);}}>
           <form className="modal-card" onSubmit={handleSplit}>
             <div className="modal-header">
               <h2>Split Transaction</h2>
@@ -703,7 +642,7 @@ export default function TransactionsView({ onRefresh }) {
               </button>
             </div>
             <p className="text-xs text-slate-500 mb-3">
-              Split <strong>{splitTx.description}</strong> (₹{currency.format(splitTx.amount)}) across categories.
+              Split <strong>{splitTx.description}</strong> ({currency.format(splitTx.amount)}) across categories.
               Parts must add up to the full amount.
             </p>
             <div className="space-y-3">
@@ -759,222 +698,14 @@ export default function TransactionsView({ onRefresh }) {
               {savingSplit ? 'Splitting...' : 'Apply split'}
             </button>
           </form>
-        </div>
+        </Modal>
       )}
 
-      {showAddModal && (
-        <div className="modal-backdrop">
-          <form className="modal-card" onSubmit={handleCreate}>
-            <div className="modal-header">
-              <h2>Add Transaction</h2>
-              <button type="button" onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600">
-                <X size={20} />
-              </button>
-            </div>
-            <div className="form-grid">
-              <div>
-                <label className="form-label">Date</label>
-                <input
-                  type="date"
-                  required
-                  value={newTx.date}
-                  onChange={(e) => setNewTx({ ...newTx, date: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Type</label>
-                <select
-                  value={newTx.type}
-                  onChange={(e) => setNewTx({ ...newTx, type: e.target.value })}
-                  className="form-input"
-                >
-                  <option value="Expense">Expense</option>
-                  <option value="Income">Income</option>
-                </select>
-              </div>
-              <div className="form-full">
-                <label className="form-label">Description / Narration</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Swiggy Bangalore, Salary Credit"
-                  value={newTx.description}
-                  onChange={(e) => setNewTx({ ...newTx, description: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Amount (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  placeholder="0.00"
-                  value={newTx.amount}
-                  onChange={(e) => setNewTx({ ...newTx, amount: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Category</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Food & Dining, Shopping"
-                  value={newTx.category}
-                  onChange={(e) => setNewTx({ ...newTx, category: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Merchant (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Swiggy, Amazon"
-                  value={newTx.merchant}
-                  onChange={(e) => setNewTx({ ...newTx, merchant: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Payment Method</label>
-                <select
-                  value={newTx.payment_method}
-                  onChange={(e) => setNewTx({ ...newTx, payment_method: e.target.value })}
-                  className="form-input"
-                >
-                  <option value="UPI">UPI</option>
-                  <option value="Debit/Credit Card">Debit/Credit Card</option>
-                  <option value="Net Banking">Net Banking</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-            </div>
-            <div className="modal-actions">
-              <button type="button" onClick={() => setShowAddModal(false)} className="secondary-button text-xs">
-                Cancel
-              </button>
-              <button type="submit" className="primary-button text-xs">
-                Save Transaction
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* EDIT TRANSACTION MODAL */}
-      {editingTx && editForm && (
-        <div className="modal-backdrop">
-          <form className="modal-card" onSubmit={handleUpdate}>
-            <div className="modal-header">
-              <h2>Edit Transaction</h2>
-              <button type="button" onClick={closeEdit} className="text-slate-400 hover:text-slate-600">
-                <X size={20} />
-              </button>
-            </div>
-            <div className="form-grid">
-              <div>
-                <label className="form-label">Date</label>
-                <input
-                  type="date"
-                  required
-                  value={editForm.date}
-                  onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Type</label>
-                <select
-                  value={editForm.type}
-                  onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}
-                  className="form-input"
-                >
-                  <option value="Expense">Expense</option>
-                  <option value="Income">Income</option>
-                </select>
-              </div>
-              <div className="form-full">
-                <label className="form-label">Description / Narration</label>
-                <input
-                  type="text"
-                  required
-                  value={editForm.description}
-                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Amount (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={editForm.amount}
-                  onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Category</label>
-                <input
-                  type="text"
-                  value={editForm.category}
-                  onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Merchant (Optional)</label>
-                <input
-                  type="text"
-                  value={editForm.merchant}
-                  onChange={(e) => setEditForm({ ...editForm, merchant: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-              <div>
-                <label className="form-label">Payment Method</label>
-                <select
-                  value={editForm.payment_method}
-                  onChange={(e) => setEditForm({ ...editForm, payment_method: e.target.value })}
-                  className="form-input"
-                >
-                  <option value="UPI">UPI</option>
-                  <option value="Debit/Credit Card">Debit/Credit Card</option>
-                  <option value="Net Banking">Net Banking</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-              <div className="form-full">
-                <label className="form-label">Notes (Optional)</label>
-                <input
-                  type="text"
-                  value={editForm.notes}
-                  onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
-                  className="form-input"
-                />
-              </div>
-            </div>
-            <div className="modal-actions">
-              <button type="button" onClick={closeEdit} className="secondary-button text-xs">
-                Cancel
-              </button>
-              <button type="submit" disabled={savingEdit} className="primary-button text-xs">
-                {savingEdit ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
+      {(showAddModal || editingTx) && <TransactionForm original={editingTx} rules={rules} onSubmit={saveTransaction}
+        onClose={()=>{ setShowAddModal(false); setEditingTx(null); }}/>}
       {/* STATEMENT IMPORT MODAL */}
       {showImportModal && (
-        <div className="modal-backdrop">
+        <Modal title="Import statement" onClose={()=>{if (!importing) {setShowImportModal(false); setImportPreview(null); setUploadFile(null);}}}>
           <div className="modal-card max-w-xl">
             <div className="modal-header">
               <div>
@@ -1001,7 +732,7 @@ export default function TransactionsView({ onRefresh }) {
                 <FileSpreadsheet size={36} className="mx-auto text-slate-400 mb-3" />
                 <h4 className="text-sm font-semibold text-slate-800">Choose a statement file</h4>
                 <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto mb-4">
-                  Select your bank statement export. FinSight will automatically parse dates, amounts, and UPI descriptions.
+                  This preview uploads your file to the server. For private parsing, use Import Data instead. FinSight will automatically parse dates, amounts, and UPI descriptions.
                 </p>
                 <button type="button" onClick={handleDownloadSample} className="text-xs text-indigo-600 hover:underline mb-3">
                   Download a sample CSV to try the format
@@ -1101,12 +832,12 @@ export default function TransactionsView({ onRefresh }) {
               </div>
             )}
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* BATCHES & ROLLBACK DRAWER */}
       {showBatchesModal && (
-        <div className="modal-backdrop">
+        <Modal title="Import history" onClose={()=>{setShowBatchesModal(false);}}>
           <div className="modal-card max-w-lg">
             <div className="modal-header">
               <div>
@@ -1155,7 +886,7 @@ export default function TransactionsView({ onRefresh }) {
               )}
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

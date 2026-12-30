@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 
 class TransactionBase(BaseModel):
@@ -17,15 +17,24 @@ class TransactionBase(BaseModel):
     notes: str = Field(default="", max_length=500)
 
 
+def _posted_date(value: date | None) -> date | None:
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    if value is not None and value > today:
+        raise ValueError("Transaction date cannot be in the future")
+    return value
+
+
 class TransactionCreate(TransactionBase):
-    pass
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    _validate_date = field_validator("date")(_posted_date)
 
 
 class TransactionUpdate(BaseModel):
+    _validate_date = field_validator("date")(_posted_date)
     model_config = ConfigDict(extra="forbid")
     date: Optional[date] = None
     description: Optional[str] = Field(default=None, min_length=1, max_length=200)
-    amount: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     type: Optional[str] = Field(default=None, pattern="^(Income|Expense)$")
     category: Optional[str] = Field(default=None, max_length=80)
     payment_method: Optional[str] = Field(default=None, max_length=80)

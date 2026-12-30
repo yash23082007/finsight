@@ -67,7 +67,7 @@ export default function InsightsView() {
     <div className="space-y-6">
       {error && <p className="form-error" role="alert">{error}</p>}
       {/* Explainable Financial Health Score Card */}
-      <div className="panel bg-gradient-to-r from-slate-900 to-slate-800 text-white p-6">
+      <div className="panel health-score text-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div>
             <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
@@ -95,30 +95,22 @@ export default function InsightsView() {
           {healthScore?.message || 'The score is unavailable until sufficient income history is recorded.'}
         </p>
 
-        {/* Component breakdown */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-6 border-t border-white/10 text-xs">
-          <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-300 block mb-1">Savings Rate</span>
-            <strong className="text-sm text-white">
-              {scoreAvailable ? `${healthScore.components['Savings Rate']}%` : '—'}
-            </strong>
-            <p className="text-[11px] text-slate-400 mt-1">Savings-rate contribution</p>
+        {scoreAvailable && <>
+          <div className="grid md:grid-cols-3 gap-4 mt-5 text-xs">
+            {['Savings Rate', 'Expense Control', 'Consistency'].map((name, i) => (
+              <div key={name} className="bg-white/5 p-3 rounded-lg">
+                <span>{['Savings rate', 'Expense-to-income', 'Expense consistency'][i]}</span>
+                <strong className="block text-lg">{healthScore.points?.[name] ?? healthScore.components[name] * [0.4,0.4,0.2][i]} / {[40,40,20][i]} pts</strong>
+                {i < 2 && healthScore.ratios && <span>Actual {healthScore.ratios[i]}%</span>}
+              </div>
+            ))}
           </div>
-          <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-300 block mb-1">Expense-to-Income</span>
-            <strong className="text-sm text-white">
-              {scoreAvailable ? `${healthScore.components['Expense Control']}%` : '—'}
-            </strong>
-            <p className="text-[11px] text-slate-400 mt-1">Expense-to-income contribution; budget adherence is not currently scored</p>
-          </div>
-          <div className="bg-white/5 p-3 rounded-lg">
-            <span className="text-slate-300 block mb-1">Expense Consistency</span>
-            <strong className="text-sm text-white">
-              {scoreAvailable ? `${healthScore.components.Consistency}%` : '—'}
-            </strong>
-            <p className="text-[11px] text-slate-400 mt-1">Consistency of recorded monthly expenses</p>
-          </div>
-        </div>
+          <details className="mt-4 text-xs leading-relaxed">
+            <summary>How the 40 / 40 / 20 score works</summary>
+            <p>For the three months ending at your latest entry, savings earn 2 points per percentage point saved. Expense control earns 2 per percentage point below 100% of income spent. Both measure the same margin, each capped at 40 with a minimum of zero.</p>
+            <p>Consistency earns 20 × (1 − monthly expense sample standard deviation ÷ mean), floored at zero. Fewer than two months with expenses earn zero. We round the final sum. Ratings start at 60 for Healthy and 80 for Excellent.</p>
+          </details>
+        </>}
       </div>
 
       {/* Spending Anomaly Detection Panel */}

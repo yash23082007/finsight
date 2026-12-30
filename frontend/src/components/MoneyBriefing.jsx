@@ -1,7 +1,8 @@
+import { matchesBudget } from '../rules';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
-import api from '../api';
+
 import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -11,7 +12,7 @@ const monthKeyOf = (dateVal) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function MoneyBriefing({ transactions }) {
+export default function MoneyBriefing({ transactions, api }) {
   const [budgets, setBudgets] = useState([]);
   const [goals, setGoals] = useState([]);
   const toast = useToast();
@@ -37,7 +38,7 @@ export default function MoneyBriefing({ transactions }) {
     const budgetRows = budgets.map((b) => {
       const limit = Number(b.amount || 0);
       const spent = monthTx
-        .filter((tx) => tx.type === 'Expense' && (tx.category || '').toLowerCase() === (b.category || '').toLowerCase())
+        .filter((tx) => tx.type === 'Expense' && matchesBudget(tx.category,b.category))
         .reduce((s, tx) => s + Number(tx.amount || 0), 0);
       const expectedByNow = limit * (daysElapsed / daysInMonth);
       const projectedEnd = spent + ((spent / Math.max(daysElapsed, 1)) * daysLeft);

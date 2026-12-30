@@ -1,19 +1,21 @@
+import { simulate } from '../moneyTools';
+import Modal from './Modal';
 import React, { useEffect, useState } from 'react';
-import { Target, Plus, Calculator, TrendingUp, CheckCircle2, AlertCircle, X } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import api, { formatApiError } from '../api';
+import { Plus, Calculator, CheckCircle2, X } from 'lucide-react';
+import { AreaChart, Area, ReferenceDot, ReferenceLine, Legend, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { formatApiError } from '../api';
 import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const compactCurrency = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 
-export default function GoalsView() {
+export default function GoalsView({ api, transactions }) {
   const toast = useToast();
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddGoal, setShowAddGoal] = useState(false);
 
-  // New goal state
+  const [editId,setEditId] = useState(null);
   const [newGoal, setNewGoal] = useState({
     title: '',
     target_amount: '',
@@ -26,14 +28,19 @@ export default function GoalsView() {
   const [simForm, setSimForm] = useState({
     monthly_income: '',
     monthly_expense_reduction: 2000,
-    monthly_savings_addition: 3000,
+    monthly_savings_addition: 0,
     planned_purchase_amount: 0,
     target_goal_amount: 100000,
     horizon_months: 12,
   });
-  const [simResult, setSimResult] = useState(null);
-  const [simError, setSimError] = useState('');
-  const [simulating, setSimulating] = useState(false);
+  const simResult = React.useMemo(()=>simulate(transactions,simForm),[transactions,simForm]);
+  const openGoal = goal => {
+    setEditId(goal?.id ?? null);
+    setNewGoal({ title:goal?.title || '', target_amount:goal?.target_amount || '',
+      current_amount:goal?.current_amount ?? '', target_date:goal?.target_date || '',
+      category:goal?.category || 'Emergency Fund' });
+    setShowAddGoal(true);
+  };
 
   const loadGoals = () => {
     setLoading(true);
@@ -43,24 +50,6 @@ export default function GoalsView() {
       .finally(() => setLoading(false));
   };
 
-  const runSimulation = () => {
-    setSimulating(true);
-    setSimError('');
-    const payload = {
-      ...simForm,
-      monthly_income: simForm.monthly_income === '' ? null : Number(simForm.monthly_income),
-      planned_purchase_amount: Number(simForm.planned_purchase_amount) || 0,
-      target_goal_amount: Number(simForm.target_goal_amount) || null,
-    };
-    api.post('/simulate/what-if', payload)
-      .then((res) => setSimResult(res.data))
-      .catch((err) => {
-        setSimResult(null);
-        setSimError(formatApiError(err, 'Could not calculate the scenario.'));
-      })
-      .finally(() => setSimulating(false));
-  };
-
   useEffect(() => {
     loadGoals();
   }, []);
@@ -68,20 +57,15 @@ export default function GoalsView() {
   const handleCreateGoal = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/goals', {
+      const payload = {
         ...newGoal,
         target_amount: Number(newGoal.target_amount),
         current_amount: Number(newGoal.current_amount || 0),
         target_date: newGoal.target_date || null,
-      });
+      };
+      if (editId !== null) await api.put('/goals/'+editId,payload);
+      else await api.post('/goals',payload);
       setShowAddGoal(false);
-      setNewGoal({
-        title: '',
-        target_amount: '',
-        current_amount: '',
-        target_date: '',
-        category: 'Emergency Fund',
-      });
       loadGoals();
     } catch (err) {
       toast.error(formatApiError(err, 'Failed to save goal'));
@@ -108,7 +92,7 @@ export default function GoalsView() {
             Track tangible wealth targets and explore &quot;What-If&quot; cash flow simulations.
           </p>
         </div>
-        <button onClick={() => setShowAddGoal(true)} className="primary-button text-xs">
+        <button onClick={() => openGoal(null)} className="primary-button text-xs">
           <Plus size={14} /> New Savings Goal
         </button>
       </div>
@@ -125,7 +109,8 @@ export default function GoalsView() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="badge category text-[10px]">{g.category}</span>
-                  <button
+                  <button className="text-button" onClick={()=>openGoal(g)}>Edit</button>
+                  <button aria-label={'Delete '+g.title}
                     onClick={() => handleDeleteGoal(g.id)}
                     className="text-slate-400 hover:text-rose-600 text-xs font-bold"
                   >
@@ -190,8 +175,8 @@ export default function GoalsView() {
                 type="number"
                 min="0"
                 step="1000"
-                placeholder="e.g. 75000 — leave blank to use your recorded average"
-                value={simForm.monthly_income}
+                placeholder="e.g. 75000"
+                aria-label="Monthly income" value={simForm.monthly_income}
                 onChange={(e) => {
                   setSimForm({ ...simForm, monthly_income: e.target.value });
                 }}
@@ -214,7 +199,7 @@ export default function GoalsView() {
                 min="0"
                 max="25000"
                 step="500"
-                value={simForm.monthly_expense_reduction}
+                aria-label="Reduce discretionary spending" value={simForm.monthly_expense_reduction}
                 onChange={(e) => {
                   setSimForm({ ...simForm, monthly_expense_reduction: Number(e.target.value) });
                 }}
@@ -234,7 +219,7 @@ export default function GoalsView() {
                 min="0"
                 max="50000"
                 step="1000"
-                value={simForm.monthly_savings_addition}
+                aria-label="Extra monthly savings" value={simForm.monthly_savings_addition}
                 onChange={(e) => {
                   setSimForm({ ...simForm, monthly_savings_addition: Number(e.target.value) });
                 }}
@@ -254,7 +239,7 @@ export default function GoalsView() {
                 min="0"
                 step="5000"
                 placeholder="e.g. 35000 for new phone"
-                value={simForm.planned_purchase_amount}
+                aria-label="Planned purchase" value={simForm.planned_purchase_amount}
                 onChange={(e) => {
                   setSimForm({ ...simForm, planned_purchase_amount: Number(e.target.value) });
                 }}
@@ -271,9 +256,9 @@ export default function GoalsView() {
               </label>
               <input
                 type="number"
-                min="10000"
+                min="1"
                 step="10000"
-                value={simForm.target_goal_amount}
+                aria-label="Target savings" value={simForm.target_goal_amount}
                 onChange={(e) => {
                   setSimForm({ ...simForm, target_goal_amount: Number(e.target.value) });
                 }}
@@ -281,24 +266,17 @@ export default function GoalsView() {
               />
             </div>
 
-            <button onClick={runSimulation} disabled={simulating} className="primary-button text-xs w-full">
-              {simulating ? 'Calculating Projections...' : 'Update Simulation Projection'}
-            </button>
+            {goals.some(g=>Number(g.target_amount)>Number(g.current_amount)) && <label className="form-label">
+              Use the remaining balance of a goal
+              <select className="form-input" value="" onChange={e=>setSimForm({...simForm,target_goal_amount:Number(e.target.value)})}>
+                <option value="" disabled>Choose a goal</option>
+                {goals.filter(g=>Number(g.target_amount)>Number(g.current_amount)).map(g=>
+                  <option key={g.id} value={(g.target_amount-g.current_amount).toFixed(2)}>{g.title}</option>)}
+              </select>
+            </label>}
           </div>
-
-          {/* Results & Chart */}
-          <div className="lg:col-span-2 space-y-4">
-            {!simResult && !simError && !simulating && (
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500">
-                Enter an assumed monthly income above, or add transactions to your history, then run the simulation
-                to see projected savings, goal timelines, and purchase affordability.
-              </div>
-            )}
-            {simError && (
-              <div role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
-                {simError}
-              </div>
-            )}
+          <div className="lg:col-span-2 space-y-4 min-w-0">
+            {!simResult && <p className="text-sm text-slate-600">Use a positive monthly income and target, and a non-negative purchase amount to see the projection.</p>}
             {simResult && (
               <>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -334,10 +312,18 @@ export default function GoalsView() {
                     : 'Based on the average of your recorded monthly income and expenses.'}
                 </p>
 
-                {/* Timeline Chart */}
+                <div className="live-impact" aria-live="polite">
+                  <strong>{currency.format(simForm.target_goal_amount)} · {simResult.improved === null ? 'No positive savings yet' :
+                    simResult.current === null ? 'Reachable in '+simResult.improved+' months' :
+                    simResult.current === simResult.improved ? 'Same completion month' :
+                    (simResult.current - simResult.improved)+' months earlier'}</strong>
+                  <p>Current path {simResult.current ?? '—'} mo · Adjusted path {simResult.improved ?? '—'} mo</p>
+                  <p>Monthly spending cut {currency.format(simResult.cut)} (up to recorded expenses) · Extra savings {currency.format(simForm.monthly_savings_addition)}</p>
+                  <p>Both paths include the month-one purchase. The chart shows up to 120 months.</p>
+                </div>
                 <div className="h-48 mt-2">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={simResult.projected_balance_timeline} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                    <AreaChart data={simResult.timeline} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                       <defs>
                         <linearGradient id="simFill" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="#2f6f68" stopOpacity={0.3} />
@@ -353,7 +339,16 @@ export default function GoalsView() {
                         tickFormatter={(v) => `₹${compactCurrency.format(v)}`}
                       />
                       <Tooltip formatter={(v) => currency.format(v)} />
-                      <Area type="monotone" dataKey="projected_balance" stroke="#2f6f68" strokeWidth={2} fill="url(#simFill)" />
+                      <Legend wrapperStyle={{fontSize:11}}/>
+                      <ReferenceLine y={Number(simForm.target_goal_amount)} stroke="#728478" strokeDasharray="4 3"/>
+                      <Area type="linear" name="Current path" dataKey="current" stroke="#c65230" fill="none" strokeWidth={2}/>
+                      {['current','improved'].map((key,i)=>{
+                        const month=simResult[key];
+                        if (!month || !simResult.timeline[month]) return null;
+                        return <ReferenceDot key={key+month} x={month} y={simResult.timeline[month][i?'adjusted':'current']}
+                          className="milestone" r={5} fill={i?'#2f6f68':'#c65230'} stroke="white" isFront/>;
+                      })}
+                      <Area type="linear" name="Adjusted path" dataKey="adjusted" stroke="#2f6f68" strokeWidth={2} fill="url(#simFill)" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -365,10 +360,10 @@ export default function GoalsView() {
 
       {/* ADD GOAL MODAL */}
       {showAddGoal && (
-        <div className="modal-backdrop">
+        <Modal title="Savings goal" onClose={()=>setShowAddGoal(false)}>
           <form className="modal-card" onSubmit={handleCreateGoal}>
             <div className="modal-header">
-              <h2>New Savings Goal</h2>
+              <h2>{editId!==null ? "Edit Savings Goal" : "New Savings Goal"}</h2>
               <button type="button" onClick={() => setShowAddGoal(false)} className="text-slate-400 hover:text-slate-600">
                 <X size={20} />
               </button>
@@ -380,7 +375,7 @@ export default function GoalsView() {
                   type="text"
                   required
                   placeholder="e.g. 6-Month Emergency Cushion, Europe Trip"
-                  value={newGoal.title}
+                  aria-label="Goal title" value={newGoal.title}
                   onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })}
                   className="form-input text-xs"
                 />
@@ -389,10 +384,10 @@ export default function GoalsView() {
                 <label className="form-label">Target Amount (₹)</label>
                 <input
                   type="number"
-                  min="500"
+                  min="0.01" step="0.01"
                   required
                   placeholder="e.g. 150000"
-                  value={newGoal.target_amount}
+                  aria-label="Target amount" value={newGoal.target_amount}
                   onChange={(e) => setNewGoal({ ...newGoal, target_amount: e.target.value })}
                   className="form-input text-xs"
                 />
@@ -402,8 +397,8 @@ export default function GoalsView() {
                 <input
                   type="number"
                   min="0"
-                  placeholder="0.00"
-                  value={newGoal.current_amount}
+                  placeholder="0.00" step="0.01"
+                  aria-label="Current saved amount" value={newGoal.current_amount}
                   onChange={(e) => setNewGoal({ ...newGoal, current_amount: e.target.value })}
                   className="form-input text-xs"
                 />
@@ -411,7 +406,7 @@ export default function GoalsView() {
               <div>
                 <label className="form-label">Category</label>
                 <select
-                  value={newGoal.category}
+                  aria-label="Category" value={newGoal.category}
                   onChange={(e) => setNewGoal({ ...newGoal, category: e.target.value })}
                   className="form-input text-xs"
                 >
@@ -426,7 +421,7 @@ export default function GoalsView() {
                 <label className="form-label">Target Completion Date</label>
                 <input
                   type="date"
-                  value={newGoal.target_date}
+                  aria-label="Target date" value={newGoal.target_date}
                   onChange={(e) => setNewGoal({ ...newGoal, target_date: e.target.value })}
                   className="form-input text-xs"
                 />
@@ -437,11 +432,11 @@ export default function GoalsView() {
                 Cancel
               </button>
               <button type="submit" className="primary-button text-xs">
-                Save Goal
+                {editId!==null ? "Save changes" : "Save Goal"}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );

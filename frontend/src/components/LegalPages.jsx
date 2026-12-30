@@ -1,29 +1,30 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 
 export const SUPPORT_EMAIL = 'support@finsight.app';
 
 export const LEGAL_PAGES = {
-  '/privacy': { title: 'Privacy Policy', updated: 'December 20, 2026' },
-  '/terms': { title: 'Terms of Service', updated: 'December 20, 2026' },
-  '/support': { title: 'Support', updated: 'December 20, 2026' },
+  '/privacy': { title: 'Privacy Policy', updated: 'December 30, 2026' },
+  '/terms': { title: 'Terms of Service', updated: 'December 30, 2026' },
+  '/support': { title: 'Support', updated: 'December 30, 2026' },
 };
 
 function LegalShell({ title, updated, children }) {
+  const navigate = useNavigate();
   return (
     <div className="legal-shell">
       <div className="legal-card">
-        <div className="auth-brand"><span className="brand-mark">F</span><strong>finsight</strong></div>
+        <button className="text-button mb-5" onClick={()=>window.history.state?.idx ? navigate(-1) : navigate("/")}>← Back</button><div className="auth-brand"><span className="brand-mark">F</span><strong>FinSight</strong></div>
         <p className="kicker">Legal & support</p>
         <h1>{title}</h1>
         <p className="legal-updated">Last updated: {updated}</p>
         <div className="legal-body">{children}</div>
         <nav className="legal-nav" aria-label="Legal pages">
-          <Link to="/privacy">Privacy</Link>
+          <NavLink to="/privacy">Privacy</NavLink>
           <span aria-hidden="true">·</span>
-          <Link to="/terms">Terms</Link>
+          <NavLink to="/terms">Terms</NavLink>
           <span aria-hidden="true">·</span>
-          <Link to="/support">Support</Link>
+          <NavLink to="/support">Support</NavLink>
           <span aria-hidden="true">·</span>
           <Link to="/">Back to app</Link>
         </nav>
@@ -34,7 +35,7 @@ function LegalShell({ title, updated, children }) {
 
 function PrivacyPage() {
   return (
-    <LegalShell title="Privacy Policy" updated="December 20, 2026">
+    <LegalShell title="Privacy Policy" updated="December 30, 2026">
       <p>FinSight is designed so that your financial records stay yours. This policy explains what we store, why, and how to remove it.</p>
 
       <h2>What we collect</h2>
@@ -52,7 +53,8 @@ function PrivacyPage() {
       </ul>
 
       <h2>How statement imports work</h2>
-      <p>When you import a statement, the file is parsed on our servers to extract transaction rows. We show you a preview and require confirmation before anything is saved. Where supported, an import batch can be rolled back without touching unrelated transactions. You can export your transaction history as CSV at any time from Settings.</p>
+      <p>The local tool reads CSVs and text PDFs in your browser. PDF passwords stay in memory. Choosing to remember a category saves the merchant or VPA and category in this browser until you clear rules. Anyone using this browser profile may be able to read them. Downloaded files remain on your device.</p>
+      <p>Transactions → Import Statement uploads the file for server processing. Import Data sends only the reviewed rows if you explicitly choose to save them to your account. We show you a preview and require confirmation before anything is saved. Where supported, an import batch can be rolled back without touching unrelated transactions. Export your history from Settings → Export Backup (CSV).</p>
 
       <h2>How we store and protect data</h2>
       <ul>
@@ -76,7 +78,7 @@ function PrivacyPage() {
 
 function TermsPage() {
   return (
-    <LegalShell title="Terms of Service" updated="December 20, 2026">
+    <LegalShell title="Terms of Service" updated="December 30, 2026">
       <h2>The service</h2>
       <p>FinSight is an educational personal-finance tool. It helps you record, import, and visualize your own financial data and surfaces rule-based insights calculated from that data.</p>
 
@@ -104,7 +106,7 @@ function TermsPage() {
 
 function SupportPage() {
   return (
-    <LegalShell title="Support" updated="December 20, 2026">
+    <LegalShell title="Support" updated="December 30, 2026">
       <h2>Get help</h2>
       <p>Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Please include your account email and a description of the problem. <strong>Never send passwords, OTPs, PINs, or full statement files containing account numbers.</strong></p>
 
@@ -114,7 +116,7 @@ function SupportPage() {
       <h2>Importing statements</h2>
       <ul>
         <li>Supported today: CSV files with <code>date, description, amount, type</code> columns (Excel and text-based PDF import are also handled where parseable).</li>
-        <li>Use <strong>Import Data</strong>, choose your file, review the preview, and confirm. Rows that fail validation are listed with reasons before import.</li>
+        <li>Use Import Data for local CSV or text PDF review. Use Transactions → Import Statement for server processing including Excel. Check warnings and totals before saving.</li>
         <li>A sample CSV is available on the Import Data page.</li>
         <li>Re-importing the same file skips duplicate rows.</li>
       </ul>

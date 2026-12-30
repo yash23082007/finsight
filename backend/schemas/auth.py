@@ -10,6 +10,11 @@ class AuthPayload(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=80)
 
 
+class LoginPayload(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=1, max_length=128)
+
+
 class AccountDeletePayload(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 

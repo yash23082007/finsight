@@ -15,6 +15,7 @@ class GoalCreate(BaseModel):
 
 
 class GoalUpdate(BaseModel):
+    category: Optional[str] = Field(default=None, min_length=1, max_length=80)
     title: Optional[str] = Field(default=None, min_length=1, max_length=120)
     target_amount: Optional[Decimal] = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     current_amount: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)

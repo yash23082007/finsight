@@ -3,7 +3,7 @@ import { Shield, Download, LogOut, Trash2 } from 'lucide-react';
 import api, { formatApiError } from '../api';
 import { useToast } from './Toast';
 
-export default function SettingsView({ user, onLogout }) {
+export default function SettingsView({ user, rules, onLogout }) {
   const toast = useToast();
   const [adminMetrics, setAdminMetrics] = useState(null);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
@@ -45,6 +45,7 @@ export default function SettingsView({ user, onLogout }) {
     setDeleteError('');
     try {
       await api.delete('/auth/me', { data: { password: deletePassword } });
+      rules.clear();
       window.location.reload();
     } catch (err) {
       setDeleteError(formatApiError(err, 'Could not delete account. Check your password and try again.'));
@@ -97,7 +98,7 @@ export default function SettingsView({ user, onLogout }) {
 
         <div className="space-y-4 max-w-md text-xs">
           <div>
-            <label className="form-label text-slate-500">Full Name</label>
+            <label className="form-label text-slate-500">Full name (read-only)</label>
             <div className="font-bold text-slate-900 text-sm">{user.name}</div>
           </div>
           <div>
@@ -109,7 +110,7 @@ export default function SettingsView({ user, onLogout }) {
             <span className="badge category font-bold uppercase">{user.tier || 'Free'}</span>
           </div>
           <div>
-            <label className="form-label text-slate-500">Primary Reporting Currency</label>
+            <label className="form-label text-slate-500">Reporting currency (read-only)</label>
             <span className="badge category font-bold">INR (₹)</span>
           </div>
 
@@ -156,8 +157,8 @@ export default function SettingsView({ user, onLogout }) {
             <p>Changing your password signs out every device, including this one.</p>
           </div>
         </div>
-        <div className="space-y-3 max-w-md text-xs">
-          <input
+        <div className="space-y-3 max-w-md text-xs password-fields">
+          <input aria-label="Current password"
             type="password"
             autoComplete="current-password"
             placeholder="Current password"
@@ -165,7 +166,7 @@ export default function SettingsView({ user, onLogout }) {
             onChange={(event) => setPwCurrent(event.target.value)}
             className="form-input"
           />
-          <input
+          <input aria-label="New password"
             type="password"
             autoComplete="new-password"
             placeholder="New password (min 10 chars, upper, lower, number)"
@@ -229,7 +230,7 @@ export default function SettingsView({ user, onLogout }) {
               placeholder="Account password"
               value={deletePassword}
               onChange={(event) => setDeletePassword(event.target.value)}
-              className="w-full text-xs"
+              className="form-input text-xs"
             />
             {deleteError && <p className="form-error text-xs" role="alert">{deleteError}</p>}
             <div className="flex gap-3">

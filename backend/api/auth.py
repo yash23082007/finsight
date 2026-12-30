@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from backend.core.auth_rate_limit import auth_attempt_limiter, request_client_address
 from backend.core.deps import current_user, get_db, store
 from backend.core.security import auth_secret, make_token, password_hash, password_matches, set_auth_cookie
-from backend.schemas.auth import AccountDeletePayload, AuthPayload, AuthResponse, PasswordChangeRequest, UserResponse
+from backend.schemas.auth import AccountDeletePayload, AuthPayload, LoginPayload, AuthResponse, PasswordChangeRequest, UserResponse
 from src.database.models import (
     Alert,
     Budget,
@@ -74,7 +74,7 @@ def signup(
 
 @router.post("/login", response_model=AuthResponse)
 def login(
-    payload: AuthPayload,
+    payload: LoginPayload,
     response: Response,
     request: Request,
     db: Session = Depends(get_db),

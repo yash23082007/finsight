@@ -1,29 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, useLocation, useNavigate } from 'react-router-dom';
-import api, { formatApiError } from './api';
-import AICopilotView from './components/AICopilotView';
-import BudgetView from './components/BudgetView';
-import ForecastView from './components/ForecastView';
-import GoalsView from './components/GoalsView';
-import InsightsView from './components/InsightsView';
+import server, { formatApiError } from './api';
+const AICopilotView = React.lazy(() => import('./components/AICopilotView'));
+const BudgetView = React.lazy(() => import('./components/BudgetView'));
+const ForecastView = React.lazy(() => import('./components/ForecastView'));
+const GoalsView = React.lazy(() => import('./components/GoalsView'));
+const InsightsView = React.lazy(() => import('./components/InsightsView'));
 import PublicPage, { LEGAL_PAGES } from './components/LegalPages';
 import ActivationChecklist from './components/ActivationChecklist';
+import MoneyTools from './components/MoneyTools';
 import MoneyBriefing from './components/MoneyBriefing';
-import { DEMO_NOTE, DEMO_TRANSACTIONS } from './demoData';
-import NotificationsView from './components/NotificationsView';
-import ReportsView from './components/ReportsView';
-import SettingsView from './components/SettingsView';
+import { Landing, AuthScreen } from './components/PublicHome';
+import { createDemoWorkspace } from './demoWorkspace';
+import { createRules } from './rules';
+import TransactionForm from './components/TransactionForm';
+import { LogOut, Lightbulb, ReceiptText, PiggyBank } from 'lucide-react';
+const LocalStatement = React.lazy(() => import('./components/LocalStatement'));
+const NotificationsView = React.lazy(() => import('./components/NotificationsView'));
+const ReportsView = React.lazy(() => import('./components/ReportsView'));
+const SettingsView = React.lazy(() => import('./components/SettingsView'));
 import { ToastProvider, useToast } from './components/Toast';
-import TransactionsView from './components/TransactionsView';
+const TransactionsView = React.lazy(() => import('./components/TransactionsView'));
 import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
   Bell,
-  ChevronDown,
   CircleHelp,
-  CreditCard,
+
   Eye,
   EyeOff,
   LayoutDashboard,
@@ -42,8 +47,6 @@ import {
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
   Cell,
   Pie,
@@ -58,7 +61,6 @@ import './styles.css';
 const COLORS = ['#d95d39', '#2f6f68', '#e7a83f', '#6574a8', '#a85b78', '#6a8f62', '#9a7654'];
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const compactCurrency = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
-const localDateInput = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; };
 const localMonthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 const formatSafeDate = (dateVal, options) => {
   const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
@@ -68,51 +70,48 @@ const formatSafeDate = (dateVal, options) => {
 function Root() {
   const toast = useToast();
   const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(true);
+  const [demo, setDemo] = useState(null);
+  const [checking,setChecking] = useState(true);
   const [authError, setAuthError] = useState(false);
-  const location = useLocation();
-
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const local = pathname === '/local';
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   useEffect(() => {
-    api.get('/auth/me').then((response) => setUser(response.data)).catch((error) => {
-      if (!error.response || error.response.status >= 500) setAuthError(true);
-      else setUser(null);
-    }).finally(() => setChecking(false));
-  }, []);
-
-  if (LEGAL_PAGES[location.pathname]) return <PublicPage page={location.pathname} />;
-  if (checking) return <div className="auth-shell"><div className="auth-card"><div className="brand"><span className="brand-mark">F</span><span>finsight</span></div><p>Loading your secure workspace...</p></div></div>;
-  if (authError) return <div className="auth-shell"><div className="auth-card"><div className="brand"><span className="brand-mark">F</span><span>finsight</span></div><h1>Service unavailable</h1><p className="auth-copy">FinSight could not reach its API. Check the API deployment and try again.</p><button className="primary-button auth-submit" onClick={() => window.location.reload()}>Retry connection</button></div></div>;
-  if (!user) return <AuthScreen onAuthenticated={setUser} />;
+    if (local || demo || user) return;
+    const controller = new AbortController();
+    server.get('/auth/me', { signal: controller.signal, timeout: 12000 }).then(({data}) => {
+      if (!controller.signal.aborted) { setUser(data); setAuthError(false); }
+    }).catch(err => {
+      if (!controller.signal.aborted) setAuthError(!err.response || err.response.status >= 500);
+    }).finally(()=>{ if(!controller.signal.aborted) setChecking(false); });
+    return () => controller.abort();
+  }, [local, demo, user]);
+  const enterDemo = () => { setDemo(createDemoWorkspace()); navigate('/'); };
   const logout = async () => {
     try {
-      await api.post('/auth/logout');
-      setUser(null);
+      if (demo) setDemo(null);
+      else { await server.post('/auth/logout'); setUser(null); }
+      navigate('/');
     } catch (error) {
-      toast.error(formatApiError(error, 'Could not sign out. Please try again.'));
+      toast.error(formatApiError(error, 'Could not sign out.'));
     }
   };
-  return <App user={user} onLogout={logout} />;
+  if (LEGAL_PAGES[pathname]) return <PublicPage page={pathname} />;
+  if (local) return <React.Suspense fallback={<LoadingSkeleton/>}><LocalStatement/></React.Suspense>;
+  if (!user && !demo) {
+    if (['/login','/signup'].includes(pathname)) return <AuthScreen key={pathname} signup={pathname === '/signup'} onAuthenticated={setUser}/>;
+    if (checking && pathname !== '/') return <LoadingSkeleton/>;
+    return <Landing unavailable={authError} onDemo={enterDemo}/>;
+  }
+  return <App key={demo ? 'demo' : user.id} api={demo || server} demoMode={!!demo} onDemo={enterDemo}
+    user={demo ? {name:'Asha', email:'demo@example.invalid', id:'demo'} : user} onLogout={logout}/>;
 }
 
-function AuthScreen({ onAuthenticated }) {
-  const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = (event) => {
-    event.preventDefault();
-    setBusy(true); setError('');
-    const payload = mode === 'signup'
-      ? { ...form, email: form.email.trim() }
-      : { email: form.email.trim(), password: form.password };
-    api.post(`/auth/${mode}`, payload).then((response) => {
-      onAuthenticated(response.data.user);
-    }).catch((requestError) => setError(formatApiError(requestError, 'Unable to authenticate. Please try again.'))).finally(() => setBusy(false));
-  };
-  return <div className="auth-shell"><div className="auth-card"><div className="auth-brand"><span className="brand-mark">F</span><strong>finsight</strong></div><p className="kicker">Your money, made clear</p><h1>{mode === 'login' ? 'Welcome back.' : 'Start your journey.'}</h1><p className="auth-copy">Securely track spending, understand your habits, and build a healthier financial future.</p><form onSubmit={submit} className="auth-form">{mode === 'signup' && <input required minLength="2" placeholder="Full name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}<input required type="email" placeholder="Email address" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /><input required minLength="8" type="password" placeholder="Password (8+ characters)" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />{error && <p className="form-error">{error}</p>}<button className="primary-button auth-submit" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}</button></form><p className="auth-switch">{mode === 'login' ? 'New to FinSight?' : 'Already have an account?'} <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}> {mode === 'login' ? 'Create an account' : 'Sign in'}</button></p><p className="auth-legal"><a href="#/privacy">Privacy</a><span aria-hidden="true"> · </span><a href="#/terms">Terms</a><span aria-hidden="true"> · </span><a href="#/support">Support</a></p></div></div>;
-}
+const demoViews = ['Overview','Transactions','Budget Management','Financial Goals','Reports','Expense Analysis','Monthly Summary','Import Data'];
 
-function App({ user, onLogout }) {
+function App({ user, onLogout, demoMode, api, onDemo }) {
+  const rules = useMemo(() => createRules(user.id), [user.id]);
   const [transactions, setTransactions] = useState([]);
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -127,18 +126,32 @@ function App({ user, onLogout }) {
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [demoMode, setDemoMode] = useState(false);
-  const [demoBusy, setDemoBusy] = useState(false);
   const [emailVisible, setEmailVisible] = useState(false);
-  const demoRows = useMemo(() => DEMO_TRANSACTIONS.map((row) => ({
-    ...row,
-    amount: Number(row.amount),
-    date: new Date(`${row.date}T00:00:00`),
-  })), []);
-  const sourceTransactions = demoMode ? demoRows : transactions;
   const location = useLocation();
   const navigate = useNavigate();
-  const activeView = viewFromPath(location.pathname);
+  const view = viewFromPath(location.pathname);
+  const activeView = demoMode && !demoViews.includes(view) ? 'Overview' : view;
+  const [type, setType] = useState('All');
+  const request = useRef(0);
+  useEffect(() => {
+    setFiltersOpen(false);
+    setNotificationsOpen(false);
+    setMenuOpen(false);
+    setShowTransactionForm(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    const dismiss = event => {
+      if (event.type === 'keydown' && event.key !== 'Escape') return;
+      if (!event.target.closest?.('.toolbar') || event.key === 'Escape') setFiltersOpen(false);
+      if (!event.target.closest?.('.notification-wrap') || event.key === 'Escape') setNotificationsOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', dismiss);
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -172,8 +185,8 @@ function App({ user, onLogout }) {
   }, [menuOpen]);
 
   const loadTransactions = () => {
-    setLoading(true);
-    api.get('/insights').then((response) => setInsights(response.data)).catch(() => setInsights([]));
+    const seq = ++request.current;
+    api.get('/insights').then(({data})=>{ if (seq===request.current) setInsights(data); }).catch(()=>{ if (seq===request.current) setInsights([]); });
     setApiError('');
     api.get('/transactions')
       .then((transactionResponse) => (transactionResponse.data || []).map((row) => ({
@@ -181,12 +194,12 @@ function App({ user, onLogout }) {
         amount: Number(row.amount),
         date: new Date(`${row.date}T00:00:00`),
       })))
-      .then(setTransactions)
+      .then(rows => { if (seq === request.current) { setTransactions(rows); loadAlerts(); } })
       .catch(() => {
-        setTransactions([]);
+        if (seq !== request.current) return;
         setApiError('The financial API is unavailable. Check the deployment and try again.');
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (seq === request.current) setLoading(false); });
   };
 
   useEffect(() => { loadTransactions(); }, []);
@@ -198,12 +211,11 @@ function App({ user, onLogout }) {
       .catch((error) => setAlertsError(formatApiError(error, 'Could not load notifications.')));
   };
 
-  useEffect(() => { loadAlerts(); }, []);
 
-  const addTransaction = (payload) => api.post('/transactions', payload).then(() => { setShowTransactionForm(false); loadTransactions(); }).catch((error) => { throw new Error(formatApiError(error, 'Could not save transaction.')); });
-  const removeTransaction = (id) => {
-    if (!window.confirm('Delete this transaction?')) return;
-    api.delete(`/transactions/${id}`).then(loadTransactions).catch((error) => setApiError(formatApiError(error, 'Could not delete the transaction.')));
+
+  const addTransaction = async payload => {
+    await api.post('/transactions',payload);
+    loadTransactions();
   };
 
   const filteredTransactions = useMemo(() => {
@@ -221,15 +233,15 @@ function App({ user, onLogout }) {
       cutoff.setMonth(cutoff.getMonth() - 12);
       cutoff.setDate(Math.min(day, new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate()));
     }
-    return sourceTransactions.filter((transaction) => {
+    return transactions.filter((transaction) => {
       const txDate = transaction.date instanceof Date && !isNaN(transaction.date) ? transaction.date : new Date(transaction.date);
       const matchesDate = !cutoff || txDate >= cutoff;
       const search = query.toLowerCase();
       const matchesQuery = !search || [transaction.description, transaction.category, transaction.merchant, transaction.notes]
         .join(' ').toLowerCase().includes(search);
-      return matchesDate && matchesQuery;
+      return matchesDate && matchesQuery && (type === 'All' || transaction.type === type);
     });
-  }, [sourceTransactions, query, dateRange]);
+  }, [transactions, query, dateRange, type]);
 
   const metrics = useMemo(() => {
     const income = filteredTransactions.filter((item) => item.type === 'Income').reduce((sum, item) => sum + item.amount, 0);
@@ -241,7 +253,7 @@ function App({ user, onLogout }) {
     const months = new Map();
     filteredTransactions.forEach((item) => {
       const key = `${item.date.getFullYear()}-${String(item.date.getMonth() + 1).padStart(2, '0')}`;
-      if (!months.has(key)) months.set(key, { month: item.date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), income: 0, expenses: 0, sort: item.date.getFullYear() * 12 + item.date.getMonth() });
+      if (!months.has(key)) months.set(key, { month: item.date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }).replace(' ', " '"), income: 0, expenses: 0, sort: item.date.getFullYear() * 12 + item.date.getMonth() });
       months.get(key)[item.type === 'Income' ? 'income' : 'expenses'] += item.amount;
     });
     return [...months.values()].sort((a, b) => a.sort - b.sort);
@@ -255,43 +267,18 @@ function App({ user, onLogout }) {
     return [...categories.entries()].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, 7);
   }, [filteredTransactions]);
 
-  const copyDemoToAccount = async () => {
-    setDemoBusy(true);
-    setApiError('');
-    try {
-      for (let i = 0; i < demoRows.length; i += 10) {
-        await Promise.all(demoRows.slice(i, i + 10).map((row) => api.post('/transactions', {
-          date: row.date instanceof Date ? row.date.toISOString().slice(0, 10) : row.date,
-          description: row.description,
-          amount: row.amount,
-          type: row.type,
-          category: row.category,
-          payment_method: row.payment_method,
-          merchant: row.merchant,
-          notes: row.notes,
-        })));
-      }
-      setDemoMode(false);
-      loadTransactions();
-    } catch (error) {
-      setApiError(formatApiError(error, 'Could not copy demo data. Some rows may already be saved.'));
-    } finally {
-      setDemoBusy(false);
-    }
-  };
-
   const recentTransactions = [...filteredTransactions].sort((a, b) => b.date - a.date).slice(0, 6);
   const navItems = [
     { label: 'Overview', icon: LayoutDashboard },
-    { label: 'Transactions', icon: CreditCard },
+    { label: 'Transactions', icon: ReceiptText },
     { label: 'AI Financial Analyst', icon: Sparkles },
-    { label: 'Smart Insights', icon: BarChart3 },
-    { label: 'Budget Management', icon: Target },
+    { label: 'Smart Insights', icon: Lightbulb },
+    { label: 'Budget Management', icon: PiggyBank },
     { label: 'Financial Goals', icon: Target },
     { label: 'Cash-Flow Forecast', icon: TrendingUp },
     { label: 'Reports', icon: BarChart3 },
     { label: 'Notifications', icon: Bell },
-    { label: 'Import Data', icon: Plus },
+    { label: 'Import Data', icon: Upload },
   ];
 
   const userName = user?.name || 'User';
@@ -303,42 +290,32 @@ function App({ user, onLogout }) {
   return (
     <div className="app-shell">
         <aside id="mobile-navigation" ref={sidebarRef} className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
-        <div className="brand"><span className="brand-mark">F</span><span>finsight</span></div>
-        <div className="workspace-switcher"><span className="avatar">{userInitials}</span><span><strong>{userName}&apos;s workspace</strong><small className="flex items-center gap-1">{emailVisible ? user.email : maskedEmail}<button className="text-slate-400 hover:text-slate-200" onClick={() => setEmailVisible(!emailVisible)} aria-label={emailVisible ? 'Hide email' : 'Show email'} title={emailVisible ? 'Hide email' : 'Show email'}>{emailVisible ? <EyeOff size={11} /> : <Eye size={11} />}</button></small></span><button className="logout-button" onClick={onLogout} title="Sign out">↪</button></div>
+        <div className="brand"><span className="brand-mark">F</span><span>FinSight</span></div>
+        <div className="workspace-switcher"><span className="avatar">{userInitials}</span><span><strong>{userName}&apos;s workspace</strong><small className="flex items-center gap-1">{emailVisible ? user.email : maskedEmail}<button className="text-slate-400 hover:text-slate-200" onClick={() => setEmailVisible(!emailVisible)} aria-label={emailVisible ? 'Hide email' : 'Show email'} title={emailVisible ? 'Hide email' : 'Show email'}>{emailVisible ? <EyeOff size={11} /> : <Eye size={11} />}</button></small></span><button className="logout-button" onClick={onLogout} aria-label={demoMode ? "Leave workspace" : "Sign out"} title={demoMode ? "Exit demo" : "Sign out"}><LogOut size={17}/></button></div>
         <nav className="main-nav" aria-label="Main navigation">
           <p className="eyebrow">Workspace</p>
-          {navItems.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeView === label ? 'active' : ''}`} onClick={() => { navigate(pathForView(label)); setMenuOpen(false); }}><Icon size={18} /><span>{label}</span>{label === 'Smart Insights' && <span className="nav-dot" />}</button>)}
-          <p className="eyebrow nav-spacer">Manage</p>
-          <button className={`nav-item ${activeView === 'Settings' ? 'active' : ''}`} onClick={() => navigate('/settings')}><Settings size={18} /><span>Settings</span></button>
+          {navItems.filter(item=>!demoMode || demoViews.includes(item.label)).map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeView === label ? 'active' : ''}`} onClick={() => { navigate(pathForView(label)); setMenuOpen(false); }}><Icon size={18} /><span>{label}</span>{label === 'Smart Insights' && unreadAlerts.length > 0 && <span className="nav-dot" />}</button>)}
+          {!demoMode && <>
+            <p className="eyebrow nav-spacer">Manage</p>
+            <button className={`nav-item ${activeView === 'Settings' ? 'active' : ''}`} onClick={() => navigate('/settings')}><Settings size={18} /><span>Settings</span></button>
+          </>}
         </nav>
-        <div className="sidebar-footer"><div className="help-card"><CircleHelp size={18} /><div><strong>Need a hand?</strong><span>Read our quick guide</span></div><ArrowUpRight size={15} /></div><span className="version">Finsight v1.0 · Educational use</span></div>
+        <div className="sidebar-footer"><a href="#/support" className="help-card"><CircleHelp size={18} /><div><strong>Need a hand?</strong><span>Visit support</span></div><ArrowUpRight size={15} /></a><span className="version">FinSight v1.0 · Educational use</span></div>
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><button ref={mobileMenuRef} className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-controls="mobile-navigation" aria-expanded={menuOpen}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div><div className="top-actions"><div className="notification-wrap"><button className="icon-button" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ''}`} onClick={() => { const opening = !notificationsOpen; setNotificationsOpen(opening); if (opening) loadAlerts(); }}><Bell size={19} />{unreadAlerts.length > 0 && <i />}</button>{notificationsOpen && <div className="popover"><strong>Notifications{unreadAlerts.length > 0 ? ` (${unreadAlerts.length} unread)` : ''}</strong>{alertsError ? <span role="alert">{alertsError}</span> : alerts.length ? <>{alerts.slice(0, 3).map((alert) => <button key={alert.id} className="notification-preview" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}><b>{alert.title}</b><span>{alert.message}</span></button>)}<button className="text-button" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}>View all notifications</button></> : <span>No notifications yet.</span>}</div>}</div><div className="top-avatar">{userInitials}</div></div></header>
+        <header className="topbar"><button ref={mobileMenuRef} className="icon-button mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-controls="mobile-navigation" aria-expanded={menuOpen}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb"><span>Workspace</span><span>/</span><strong>{activeView}</strong></div>{demoMode && <div className="demo-heading" role="status"><strong>Demo workspace</strong>
+          <span>Four months of fictional data · Edits clear on exit or reload</span>
+          <button className="secondary-button" onClick={onLogout}>Exit demo</button>
+        </div>}<div className="top-actions">{!demoMode && <><div className="notification-wrap"><button className="icon-button" aria-label={`Notifications${unreadAlerts.length ? `, ${unreadAlerts.length} unread` : ''}`} onClick={() => { const opening = !notificationsOpen; setNotificationsOpen(opening); if (opening) loadAlerts(); }}><Bell size={19} />{unreadAlerts.length > 0 && <i />}</button>{notificationsOpen && <div className="popover"><strong>Notifications{unreadAlerts.length > 0 ? ` (${unreadAlerts.length} unread)` : ''}</strong>{alertsError ? <span role="alert">{alertsError}</span> : alerts.length ? <>{alerts.slice(0, 3).map((alert) => <button key={alert.id} className="notification-preview" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}><b>{alert.title}</b><span>{alert.message}</span></button>)}<button className="text-button" onClick={() => { setNotificationsOpen(false); navigate('/notifications'); }}>View all notifications</button></> : <span>No notifications yet.</span>}</div>}</div><button className="top-avatar" aria-label="Account settings" onClick={()=>navigate("/settings")}>{userInitials}</button></>}</div></header>
 
         <div className="content-wrap">
-          {activeView === 'Overview' && <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Good morning, {userFirstName}<span className="accent">.</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your money.</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>}
-          {(activeView === 'Overview' || activeView === 'Expense Analysis' || activeView === 'Monthly Summary') && <div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search transactions" /></div><select value={dateRange} onChange={(event) => setDateRange(event.target.value)} aria-label="Date range"><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select><button className="icon-button" aria-label="Transaction filters" onClick={() => setFiltersOpen(!filtersOpen)}><MoreHorizontal size={19} /></button>{filtersOpen && <div className="popover filter-popover"><strong>Filters</strong><button className="text-button" onClick={() => { setQuery(''); setDateRange('Last 6 months'); setFiltersOpen(false); }}>Reset filters</button></div>}</div>}
+          {activeView === 'Overview' && <div className="page-heading"><div><p className="kicker">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</p><h1>Hello, {userFirstName}<span className="accent">.</span></h1><p className="subheading">{demoMode ? 'Fictional sample data. Edits disappear on exit or reload.' : 'Here’s what’s happening with your money.'}</p></div><button className="primary-button" onClick={() => setShowTransactionForm(true)}><Plus size={17} /> Add transaction</button></div>}
+          {(activeView === 'Overview' || activeView === 'Expense Analysis' || activeView === 'Monthly Summary') && <div className="toolbar"><div className="search-box"><Search size={17} /><input aria-label="Search transactions" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search transactions" /></div><select value={dateRange} onChange={(event) => setDateRange(event.target.value)} aria-label="Date range"><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select><button className="icon-button" aria-label="Transaction filters" aria-expanded={filtersOpen} disabled={!transactions.length} title={transactions.length ? "Transaction filters" : "Add transactions to use filters"} onClick={() => setFiltersOpen(!filtersOpen)}><MoreHorizontal size={19} /></button>{filtersOpen && transactions.length > 0 && <div className="popover filter-popover"><strong>Filters</strong><select aria-label="Transaction type" value={type} onChange={e=>setType(e.target.value)}><option>All</option><option>Income</option><option>Expense</option></select><button className="text-button" onClick={() => { setType('All'); setQuery(''); setDateRange('Last 6 months'); setFiltersOpen(false); }}>Reset filters</button></div>}</div>}
 
-          {demoMode && (
-            <div className="demo-banner" role="status">
-              <div>
-                <strong>Demo mode</strong>
-                <span>{DEMO_NOTE}</span>
-              </div>
-              <div className="demo-banner-actions">
-                <button className="primary-button" disabled={demoBusy} onClick={copyDemoToAccount}>
-                  {demoBusy ? 'Copying...' : 'Copy demo data to my account'}
-                </button>
-                <button className="secondary-button" onClick={() => setDemoMode(false)}>Exit demo</button>
-              </div>
-            </div>
-          )}
-
+          <React.Suspense fallback={<LoadingSkeleton/>}>
           <div key={activeView} className="view-swap">
-          {loading ? <LoadingSkeleton /> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={() => window.location.reload()}>Retry</button></div> : activeView === 'Overview' ? (transactions.length === 0 && !demoMode ? <OverviewEmptyState onAdd={() => setShowTransactionForm(true)} onImport={() => navigate('/import-data')} onDemo={() => setDemoMode(true)} /> : <>
-            <MoneyBriefing transactions={sourceTransactions} />
+          {loading ? <LoadingSkeleton /> : apiError ? <div className="loading-state"><p>{apiError}</p><button className="secondary-button" onClick={loadTransactions}>Retry</button></div> : activeView === 'Overview' ? (transactions.length === 0 && !demoMode ? <OverviewEmptyState onAdd={() => setShowTransactionForm(true)} onImport={() => navigate('/import-data')} onDemo={onDemo} /> : <>
             <section className="metric-grid" aria-label="Financial summary">
               <MetricCard label="Net savings" value={metrics.savings} detail="for selected period" icon={Wallet} tone="dark" />
               <MetricCard label="Income" value={metrics.income} detail="for selected period" icon={ArrowDownRight} tone="green" />
@@ -346,18 +323,21 @@ function App({ user, onLogout }) {
               <div className="metric-card savings-card"><div className="metric-icon"><TrendingUp size={18} /></div><span className="metric-label">Savings rate</span><strong className="metric-value">{metrics.rate.toFixed(1)}%</strong><div className="progress-track"><span style={{ width: `${Math.max(0, Math.min(metrics.rate, 100))}%` }} /></div><span className="metric-detail">Against a 20% target <b className={metrics.rate >= 20 ? "" : "negative"}>{metrics.rate >= 20 ? "On track" : "Below target"}</b></span></div>
             </section>
 
-            <section className="chart-grid"><div className="panel trend-panel"><PanelHeading title="Cash flow" subtitle="Income and expenses over time" action={<select value={dateRange} onChange={(event) => setDateRange(event.target.value)}><option>Last 6 months</option><option>Last 12 months</option><option>All time</option></select>} /><div className="chart-legend"><span><i className="legend-income" />Income</span><span><i className="legend-expenses" />Expenses</span></div><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><AreaChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}><defs><linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2f6f68" stopOpacity={0.2} /><stop offset="100%" stopColor="#2f6f68" stopOpacity={0} /></linearGradient><linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d95d39" stopOpacity={0.14} /><stop offset="100%" stopColor="#d95d39" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9e9e3" /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 12 }} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 11 }} tickFormatter={(value) => `₹${compactCurrency.format(value)}`} /><Tooltip formatter={(value) => currency.format(value)} contentStyle={{ border: '1px solid #e5e6df', borderRadius: 8, boxShadow: '0 8px 20px #26352a14' }} /><Area type="monotone" dataKey="income" stroke="#2f6f68" strokeWidth={2.5} fill="url(#incomeFill)" /><Area type="monotone" dataKey="expenses" stroke="#d95d39" strokeWidth={2.5} fill="url(#expenseFill)" /></AreaChart></ResponsiveContainer></div></div><div className="panel category-panel"><PanelHeading title="Where your money goes" subtitle="Spending by category" action={<button className="text-button" onClick={() => navigate('/expense-analysis')}>View details <ArrowUpRight size={14} /></button>} /><div className="donut-wrap"><ResponsiveContainer width="52%" height="100%"><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={66} outerRadius={93} paddingAngle={3} stroke="none">{categoryData.map((entry, index) => <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />)}</Pie><Tooltip formatter={(value) => currency.format(value)} /></PieChart></ResponsiveContainer><div className="category-list">{categoryData.slice(0, 5).map((category, index) => <div className="category-row" key={category.name}><span><i style={{ background: COLORS[index % COLORS.length] }} />{category.name}</span><strong>{currency.format(category.value)}</strong></div>)}</div></div></div></section>
+            <section className="chart-grid"><div className="panel trend-panel"><PanelHeading title="Cash flow" subtitle="Income and expenses over time" /><div className="chart-legend"><span><i className="legend-income" />Income</span><span><i className="legend-expenses" />Expenses</span></div><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><AreaChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}><defs><linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2f6f68" stopOpacity={0.2} /><stop offset="100%" stopColor="#2f6f68" stopOpacity={0} /></linearGradient><linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d95d39" stopOpacity={0.14} /><stop offset="100%" stopColor="#d95d39" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9e9e3" /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 12 }} /><YAxis axisLine={false} tickLine={false} tick={{ fill: '#8b918b', fontSize: 11 }} tickFormatter={(value) => `₹${compactCurrency.format(value)}`} /><Tooltip formatter={(value) => currency.format(value)} contentStyle={{ border: '1px solid #e5e6df', borderRadius: 8, boxShadow: '0 8px 20px #26352a14' }} /><Area type="monotone" dataKey="income" stroke="#2f6f68" strokeWidth={2.5} fill="url(#incomeFill)" /><Area type="monotone" dataKey="expenses" stroke="#d95d39" strokeWidth={2.5} fill="url(#expenseFill)" /></AreaChart></ResponsiveContainer></div></div><div className="panel category-panel"><PanelHeading title="Where your money goes" subtitle="Spending by category" action={<button className="text-button" onClick={() => navigate('/expense-analysis')}>View details <ArrowUpRight size={14} /></button>} /><div className="donut-wrap"><ResponsiveContainer width="52%" height="100%"><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius="63%" outerRadius="90%" paddingAngle={categoryData.length === 1 ? 0 : 3} stroke="none">{categoryData.map((entry, index) => <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />)}</Pie><Tooltip formatter={(value) => currency.format(value)} /></PieChart></ResponsiveContainer><div className="category-list">{categoryData.slice(0, 5).map((category, index) => <div className="category-row" key={category.name}><span><i style={{ background: COLORS[index % COLORS.length] }} />{category.name}</span><strong>{currency.format(category.value)}</strong></div>)}</div></div></div></section>
 
-            <section className="bottom-grid"><div className="panel transactions-panel"><PanelHeading title="Recent transactions" subtitle="Your latest activity" action={<button className="text-button" onClick={() => navigate('/transactions')}>See all <ArrowUpRight size={14} /></button>} /><div className="transaction-list">{recentTransactions.map((transaction) => <div className="transaction-row" key={transaction.id}><div className={`transaction-icon ${transaction.type.toLowerCase()}`}>{transaction.type === 'Income' ? <ArrowDownRight size={17} /> : <ArrowUpRight size={17} />}</div><div className="transaction-main"><strong>{transaction.merchant || transaction.description}</strong><span>{transaction.category} · {formatSafeDate(transaction.date, { day: 'numeric', month: 'short' })}</span></div><strong className={transaction.type === 'Income' ? 'income-text' : ''}>{transaction.type === 'Income' ? '+' : '-'}{currency.format(transaction.amount)}</strong></div>)}</div></div><div className="panel insight-panel"><div className="insight-orbit"><Sparkles size={20} /></div><p className="kicker">Based on your transactions</p><h2>{insights[0]?.title || "Your financial insights"}</h2><p>{insights[0]?.description || "Add transactions to see patterns from your financial activity."}</p><button className="secondary-button" onClick={() => navigate('/insights')}>Explore insights <ArrowUpRight size={15} /></button></div></section>
-          </>) : <FeaturePage view={activeView} transactions={filteredTransactions} allTransactions={transactions} user={user} onAdd={() => setShowTransactionForm(true)} onDelete={removeTransaction} onRefresh={loadTransactions} onLogout={onLogout} />}
+            {transactions.length > 0 && <MoneyTools rows={transactions}/>}
+            <MoneyBriefing api={api} transactions={transactions} />
+            <section className="bottom-grid"><div className="panel transactions-panel"><PanelHeading title="Recent transactions" subtitle="Your latest activity" action={<button className="text-button" onClick={() => navigate('/transactions')}>See all <ArrowUpRight size={14} /></button>} /><div className="transaction-list">{recentTransactions.map((transaction) => <div className="transaction-row" key={transaction.id}><div className={`transaction-icon ${transaction.type.toLowerCase()}`}>{transaction.type === 'Income' ? <ArrowDownRight size={17} /> : <ArrowUpRight size={17} />}</div><div className="transaction-main"><strong>{transaction.merchant || transaction.description}</strong><span>{transaction.category} · {formatSafeDate(transaction.date, { day: 'numeric', month: 'short' })}</span></div><strong className={transaction.type === 'Income' ? 'income-text' : ''}>{transaction.type === 'Income' ? '+' : '-'}{currency.format(transaction.amount)}</strong></div>)}</div></div><div className="panel insight-panel"><div className="insight-orbit"><Sparkles size={20} /></div><p className="kicker">Based on your transactions</p><h2>{insights[0]?.title || "Your financial insights"}</h2><p>{insights[0]?.description || "Add transactions to see patterns from your financial activity."}</p><button className="secondary-button" onClick={() => navigate(demoMode ? '/reports' : '/insights')}>{demoMode?'Explore reports':'Explore insights'} <ArrowUpRight size={15} /></button></div></section>
+          </>) : <FeaturePage view={activeView} transactions={filteredTransactions} allTransactions={transactions} user={user} api={api} rules={rules} demoMode={demoMode} onRefresh={loadTransactions} onLogout={onLogout} />}
           </div>
-          {activeView === 'Overview' && !demoMode && transactions.length <= 5 && (
-            <ActivationChecklist hasTransactions={transactions.length > 0} />
+          </React.Suspense>
+          {activeView === 'Overview' && !loading && !demoMode && transactions.length <= 5 && (
+            <ActivationChecklist userId={user.id} hasTransactions={transactions.length > 0} />
           )}
           <footer className="disclaimer">FinSight is an educational financial analysis tool. It does not provide financial advice.</footer>
         </div>
       </main>
-      {showTransactionForm && <TransactionForm onClose={() => setShowTransactionForm(false)} onSubmit={addTransaction} />}
+      {showTransactionForm && <TransactionForm rules={rules} onClose={() => setShowTransactionForm(false)} onSubmit={addTransaction} />}
     </div>
   );
 }
@@ -376,7 +356,7 @@ function OverviewEmptyState({ onAdd, onImport, onDemo }) {
         <button className="secondary-button" onClick={onImport}><Upload size={16} /> Import a statement</button>
         <button className="secondary-button" onClick={onDemo}><Sparkles size={16} /> Explore demo data</button>
       </div>
-      <p className="empty-hero-note">Demo data is fictional sample content and is never saved to your account unless you choose to copy it.</p>
+      <p className="empty-hero-note">Demo data is fictional sample content and is never saved to your account.</p>
     </section>
   );
 }
@@ -450,108 +430,36 @@ function pathForView(view) {
 }
 
 function FeaturePage(props) {
-  const { view, user, onRefresh, onLogout } = props;
+  const { view, user, onRefresh, onLogout, api, rules, demoMode, allTransactions } = props;
   const dedicatedViews = {
-    Transactions: <TransactionsView onRefresh={onRefresh} />,
+    Transactions: <TransactionsView api={api} rules={rules} demoMode={demoMode} onRefresh={onRefresh} />,
     'AI Financial Analyst': <AICopilotView />,
-    'Budget Management': <BudgetView />,
+    'Budget Management': <BudgetView api={api} />,
     'Smart Insights': <InsightsView />,
-    'Financial Goals': <GoalsView />,
+    'Financial Goals': <GoalsView api={api} transactions={allTransactions} />,
     'Cash-Flow Forecast': <ForecastView />,
-    Reports: <ReportsView />,
+    Reports: <ReportsView api={api} />,
     Notifications: <NotificationsView />,
-    Settings: <SettingsView user={user} onLogout={onLogout} />,
+    Settings: <SettingsView rules={rules} user={user} onLogout={onLogout} />,
   };
+  if (view === "Import Data") return <LocalStatement embedded rules={rules} demoMode={demoMode} onRefresh={onRefresh}/>;
   if (dedicatedViews[view]) return dedicatedViews[view];
   return <LegacyFeaturePage {...props} />;
 }
 
-function LegacyFeaturePage({ view, transactions, onRefresh }) {
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [csvFile, setCsvFile] = useState(null);
-  const [csvPreview, setCsvPreview] = useState(null);
-  const [previewingCsv, setPreviewingCsv] = useState(false);
-  const [importingCsv, setImportingCsv] = useState(false);
+function LegacyFeaturePage({ view, transactions }) {
   const descriptions = {
     'Expense Analysis': 'Understand your spending by category.',
     'Monthly Summary': 'Review income, expenses, and savings by month.',
-    'Import Data': 'Import a CSV export of your transactions.',
   };
   const expenses = transactions.filter((item) => item.type === 'Expense');
   const income = transactions.filter((item) => item.type === 'Income');
   const totalExpenses = expenses.reduce((sum, item) => sum + item.amount, 0);
   const totalIncome = income.reduce((sum, item) => sum + item.amount, 0);
   const categories = [...expenses.reduce((map, item) => map.set(item.category, (map.get(item.category) || 0) + item.amount), new Map()).entries()].sort((a, b) => b[1] - a[1]);
-  const uploadCsv = async (event) => {
-    const file = event.target.files?.[0]; if (!file) return;
-    setError(''); setMessage(''); setCsvPreview(null); setCsvFile(null); setPreviewingCsv(true);
-    const body = new FormData(); body.append('file', file);
-    try { const { data } = await api.post('/import/csv/preview', body); setCsvFile(file); setCsvPreview(data); }
-    catch (e) { setError(formatApiError(e, 'Could not preview this CSV.')); } finally { setPreviewingCsv(false); event.target.value = ''; }
-  };
-  const confirmCsvImport = async () => {
-    if (!csvFile) return;
-    setError(''); setMessage(''); setImportingCsv(true);
-    const body = new FormData(); body.append('file', csvFile); body.append('confirm', 'true');
-    try {
-      const { data } = await api.post('/import/csv', body);
-      setMessage(`Imported ${data.imported} rows; ${data.report?.duplicates_skipped || 0} duplicates and ${data.report?.invalid_rows_removed || 0} invalid rows skipped.`);
-      setCsvPreview(null); setCsvFile(null); onRefresh();
-    } catch (e) { setError(formatApiError(e, 'CSV import failed.')); } finally { setImportingCsv(false); }
-  };
-  return <div className="feature-view"><div className="feature-hero"><div><p className="kicker">FinSight workspace</p><h2>{view}</h2><p>{descriptions[view]}</p></div>{view === 'Import Data' && <label className="secondary-button upload-button">{previewingCsv ? 'Preparing preview...' : <><Plus size={15} /> Choose CSV</>}<input type="file" accept=".csv,text/csv" onChange={uploadCsv} disabled={previewingCsv || importingCsv} /></label>}</div>
-    {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-message" role="status">{message}</p>}
-    {view === 'Import Data' && (
-      <div className="panel">
-        <h2>Import your transaction history</h2>
-        <p>CSV must include date, description, amount, and type. Review the preview before adding rows. Imports append to your history; re-imported rows with the same content or transaction ID are skipped.</p>
-        <a className="secondary-button" href="/data/sample_transactions.csv" download="sample_transactions.csv">Download sample CSV</a>
-        {csvPreview && (
-          <section className="csv-import-preview" aria-label="CSV import preview">
-            <h3>Review {csvPreview.filename}</h3>
-            <p>{csvPreview.valid_rows} valid rows · {csvPreview.invalid_rows} invalid rows will be skipped · Existing transactions will stay in your history.</p>
-            {csvPreview.row_errors?.length > 0 && (
-              <div className="import-row-errors" role="status">
-                <strong>Rows that will be skipped</strong>
-                <ul>
-                  {csvPreview.row_errors.map(({ row, errors }) => (
-                    <li key={row}>Row {row}: {errors.join('; ')}</li>
-                  ))}
-                </ul>
-                {csvPreview.row_errors_truncated && <p>More row issues were omitted from this preview.</p>}
-              </div>
-            )}
-            <div className="transaction-list">
-              {csvPreview.preview_rows.map((row, index) => (
-                <div className="transaction-row" key={`${row.date}-${row.description}-${index}`}>
-                  <div className="transaction-main">
-                    <strong>{row.description}</strong>
-                    <span>{row.date} · {row.type} · {row.category}</span>
-                  </div>
-                  <strong>{currency.format(row.amount)}</strong>
-                </div>
-              ))}
-            </div>
-            {csvPreview.preview_truncated && <p className="empty-state">Showing the first {csvPreview.preview_rows.length} rows of {csvPreview.valid_rows}.</p>}
-            <div className="modal-actions">
-              <button className="secondary-button" disabled={importingCsv} onClick={() => { setCsvFile(null); setCsvPreview(null); }}>Cancel</button>
-              <button className="primary-button" disabled={importingCsv || !csvPreview.valid_rows} onClick={confirmCsvImport}>{importingCsv ? 'Importing...' : `Import ${csvPreview.valid_rows} rows`}</button>
-            </div>
-          </section>
-        )}
-        {previewingCsv && <p role="status">Validating the CSV and preparing a preview...</p>}
-      </div>
-    )}
+  return <div className="feature-view"><div className="feature-hero"><div><p className="kicker">FinSight workspace</p><h2>{view}</h2><p>{descriptions[view]}</p></div></div>
     {(view === 'Expense Analysis' || view === 'Monthly Summary') && <><div className="feature-stat-grid"><div className="panel feature-stat"><span>Total income</span><strong>{currency.format(totalIncome)}</strong></div><div className="panel feature-stat"><span>Total expenses</span><strong>{currency.format(totalExpenses)}</strong></div><div className="panel feature-stat"><span>Net savings</span><strong>{currency.format(totalIncome - totalExpenses)}</strong></div></div><div className="panel"><PanelHeading title={view === 'Monthly Summary' ? 'Monthly summary' : 'Spending by category'} subtitle="Based on your transactions" />{view === 'Monthly Summary' ? [...transactions.reduce((map, row) => { const d = row.date instanceof Date ? row.date : new Date(row.date); const key = localMonthKey(d); const v = map.get(key) || { income: 0, expenses: 0 }; v[row.type === 'Income' ? 'income' : 'expenses'] += row.amount; map.set(key, v); return map; }, new Map())].sort(([a], [b]) => b.localeCompare(a)).map(([month, v]) => <div className="feature-bar" key={month}><div><span>{month}</span><strong>Income {currency.format(v.income)} &middot; Expenses {currency.format(v.expenses)} &middot; Savings {currency.format(v.income - v.expenses)}</strong></div></div>) : categories.map(([name, amount], i) => <div className="feature-bar" key={name}><div><span>{name}</span><strong>{currency.format(amount)}</strong></div><i><b style={{ width: `${Math.max(4, amount / (categories[0]?.[1] || 1) * 100)}%`, background: COLORS[i % COLORS.length] }} /></i></div>)}</div></>}
   </div>;
-}
-
-function TransactionForm({ onClose, onSubmit }) {
-  const [form, setForm] = useState({ date: localDateInput(), description: '', amount: '', type: 'Expense', category: 'Other', payment_method: 'UPI', merchant: '', notes: '' });
-  const [error, setError] = useState('');
-  const update = (key, value) => setForm({ ...form, [key]: value });
-  return <div className="modal-backdrop"><form className="modal-card" onSubmit={(event) => { event.preventDefault(); onSubmit({ ...form, category: form.category.trim() || 'Other', amount: Number(form.amount) }).catch((error) => setError(error.message)); }}><div className="modal-header"><div><p className="kicker">Workspace</p><h2>Add transaction</h2></div><button type="button" className="icon-button" onClick={onClose}><X size={19} /></button></div><div className="form-grid"><input required type="date" value={form.date} onChange={(event) => update('date', event.target.value)} /><select value={form.type} onChange={(event) => update('type', event.target.value)}><option>Expense</option><option>Income</option></select><input required placeholder="Description" value={form.description} onChange={(event) => update('description', event.target.value)} /><input required min="0.01" step="0.01" type="number" placeholder="Amount" value={form.amount} onChange={(event) => update('amount', event.target.value)} /><input placeholder="Category" value={form.category} onChange={(event) => update('category', event.target.value)} /><input placeholder="Merchant" value={form.merchant} onChange={(event) => update('merchant', event.target.value)} /></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="primary-button">Save transaction</button></div></form></div>;
 }
 
 createRoot(document.getElementById('root')).render(<HashRouter><ToastProvider><Root /></ToastProvider></HashRouter>);

@@ -1,5 +1,7 @@
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Sparkles, Bot, User, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Send, Sparkles, Bot, User } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -19,10 +21,10 @@ function formatEvidenceValue(key, value) {
   return String(value);
 }
 
-function EvidenceDetails({ evidence }) {
-  if (!evidence || typeof evidence !== 'object') return null;
-  const rows = [];
-  for (const [key, value] of Object.entries(evidence)) {
+function EvidenceDetails({ evidence, tool }) {
+
+  const rows = tool ? [['Calculation',tool+'()']] : [];
+  for (const [key, value] of Object.entries(evidence || {})) {
     if (value == null || EVIDENCE_SKIP_KEYS.has(key)) continue;
     if (typeof value === 'object' && !Array.isArray(value)) {
       for (const [subKey, subValue] of Object.entries(value)) {
@@ -49,7 +51,7 @@ function EvidenceDetails({ evidence }) {
         ))}
       </dl>
       <p className="mt-1.5 text-[9px] text-slate-400">
-        Computed deterministically from your recorded transactions — estimates, not financial advice.
+        Based on recorded transactions. Estimates are for educational use.
       </p>
     </details>
   );
@@ -67,9 +69,9 @@ export default function AICopilotView() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: "Hello! I am your FinSight AI Financial Analyst. I inspect your verified financial records with deterministic Python calculations rather than guessing numbers. How can I assist you with your spending, cash flow, or affordability today?",
+      text: "What would you like to know about your spending, cash flow or savings?",
       tool: null,
-      followups: DEFAULT_SUGGESTIONS.slice(0, 3),
+      
     },
   ]);
   const [input, setInput] = useState('');
@@ -82,7 +84,7 @@ export default function AICopilotView() {
   };
 
   useEffect(() => {
-    scrollToBottom();
+    if (messages.length > 1) scrollToBottom();
   }, [messages, loading]);
 
   const sendMessage = async (textToSend) => {
@@ -132,9 +134,9 @@ export default function AICopilotView() {
             <Sparkles size={16} />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-slate-900">FinSight AI Financial Co-Pilot</h3>
+            <h3 className="text-xs font-bold text-slate-900">AI Financial Analyst</h3>
             <p className="text-[11px] text-slate-500">
-              Every figure is computed from your records by deterministic rules; AI only phrases the explanation.
+              FinSight calculates figures from your records and uses AI to explain them.
               Expand &quot;Evidence&quot; on any answer to inspect the exact records behind it.
             </p>
           </div>
@@ -142,7 +144,7 @@ export default function AICopilotView() {
       </div>
 
       {/* Suggested Quick Prompts */}
-      <div className="chips-row">
+      {messages.length === 1 && <div className="chips-row">
         {DEFAULT_SUGGESTIONS.map((s, i) => (
           <button
             key={i}
@@ -153,7 +155,7 @@ export default function AICopilotView() {
             <span>✨</span> {s}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Chat Messages Container */}
       <div className="chat-container">
@@ -165,22 +167,13 @@ export default function AICopilotView() {
                 <span>{m.role === 'user' ? 'You' : 'FinSight Analyst'}</span>
               </div>
 
-              {m.tool && (
-                <div className="tool-badge">
-                  <CheckCircle2 size={12} /> Executed tool: <code>{m.tool}()</code>
-                </div>
-              )}
-
-              <div className="whitespace-pre-line text-xs">
-                {m.text.split('**').map((part, i) =>
-                  i % 2 === 1 ? <strong key={i} className="font-semibold">{part}</strong> : part
-                )}
+              <div className="answer text-xs">
+                {m.role === 'assistant' ? <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={['img','a']} unwrapDisallowed>{m.text}</Markdown> : m.text}
               </div>
-
-              {m.evidence && <EvidenceDetails evidence={m.evidence} />}
+              {(m.evidence || m.tool) && <EvidenceDetails evidence={m.evidence} tool={m.tool}/>}
 
               {/* Contextual Follow-up chips */}
-              {m.followups && m.followups.length > 0 && (
+              {idx === messages.length - 1 && m.followups && m.followups.length > 0 && (
                 <div className="mt-3 pt-2.5 border-t border-slate-200/50 flex flex-wrap gap-1.5">
                   <span className="text-[10px] text-slate-500 w-full mb-1">Suggested follow-ups:</span>
                   {m.followups.map((f, fi) => (
@@ -201,7 +194,7 @@ export default function AICopilotView() {
             <div className="chat-bubble assistant">
               <div className="flex items-center gap-2 text-xs text-indigo-600 font-medium">
                 <Sparkles size={14} className="animate-spin" />
-                Querying financial database and executing analytical tools...
+                Reviewing your records…
               </div>
             </div>
           )}

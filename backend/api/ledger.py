@@ -6,13 +6,15 @@ import base64
 from datetime import date
 from decimal import Decimal
 import hmac
+import json
+from bson.decimal128 import Decimal128
 import re
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pymongo.errors import PyMongoError
-from sqlalchemy import or_, select, tuple_, update
+from sqlalchemy import func, or_, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -34,6 +36,8 @@ class LedgerSearch(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     include_categories: bool = True
+    sort_by: Literal["date", "description", "category", "payment_method", "amount"] = "date"
+    direction: Literal["asc", "desc"] = "desc"
 
     @model_validator(mode="after")
     def validate_filters(self):
@@ -85,26 +89,32 @@ class CategoryChange(BaseModel):
 
 def _signature(user_id: int, query: LedgerSearch, position: str) -> str:
     filters = query.model_dump_json(exclude={"cursor", "limit", "include_categories"})
-    message = f"ledger-v1:{user_id}:{filters}:{position}".encode()
+    message = f"ledger-v2:{user_id}:{filters}:{position}".encode()
     return hmac.digest(auth_secret(), message, "sha256").hex()
 
 
 def _encode_cursor(user_id: int, query: LedgerSearch, last: LedgerItem) -> str:
-    position = base64.urlsafe_b64encode(f"{last.date.isoformat()}:{last.id}".encode()).decode()
+    value = getattr(last, query.sort_by)
+    key = "" if value is None else str(value)
+    position = base64.urlsafe_b64encode(json.dumps([key, last.id], ensure_ascii=False).encode()).decode()
     return f"{position}.{_signature(user_id, query, position)}"
 
 
-def _decode_cursor(user_id: int, query: LedgerSearch) -> tuple[date, str] | None:
+def _decode_cursor(user_id: int, query: LedgerSearch) -> tuple[date | Decimal | str, str] | None:
     if query.cursor is None:
         return None
     position, _, signature = query.cursor.partition(".")
     if not signature.isascii() or not hmac.compare_digest(signature, _signature(user_id, query, position)):
         raise HTTPException(status_code=422, detail="Invalid cursor for this account or filter")
-    day, tx_id = base64.urlsafe_b64decode(position).decode().split(":", 1)
-    return date.fromisoformat(day), tx_id
+    key, tx_id = json.loads(base64.urlsafe_b64decode(position))
+    if query.sort_by == "date":
+        key = date.fromisoformat(key)
+    elif query.sort_by == "amount":
+        key = Decimal(key)
+    return key, tx_id
 
 
-def _sql_page(db: Session, user_id: int, query: LedgerSearch, after: tuple[date, str] | None):
+def _sql_page(db: Session, user_id: int, query: LedgerSearch, after: tuple[date | Decimal | str, str] | None):
     owner = Transaction.user_id == user_id
     columns = [getattr(Transaction, name) for name in LedgerItem.model_fields]
     stmt = select(*columns).where(owner)
@@ -120,9 +130,15 @@ def _sql_page(db: Session, user_id: int, query: LedgerSearch, after: tuple[date,
         stmt = stmt.where(or_(*(
             getattr(Transaction, field).icontains(query.search, autoescape=True) for field in SEARCH_FIELDS
         )))
+    sort_column = getattr(Transaction, query.sort_by)
+    if query.sort_by in ("category", "payment_method"):
+        sort_column = func.coalesce(sort_column, "")
+    asc = query.direction == "asc"
     if after:
-        stmt = stmt.where(tuple_(Transaction.date, Transaction.id) < after)
-    stmt = stmt.order_by(Transaction.date.desc(), Transaction.id.desc()).limit(query.limit + 1)
+        position = tuple_(sort_column, Transaction.id)
+        stmt = stmt.where(position > after if asc else position < after)
+    order = [col.asc() if asc else col.desc() for col in (sort_column, Transaction.id)]
+    stmt = stmt.order_by(*order).limit(query.limit + 1)
     rows = db.execute(stmt).mappings().all()
     categories = None
     if query.include_categories:
@@ -130,7 +146,7 @@ def _sql_page(db: Session, user_id: int, query: LedgerSearch, after: tuple[date,
     return rows, categories
 
 
-def _mongo_page(mongo, user_id: int, query: LedgerSearch, after: tuple[date, str] | None):
+def _mongo_page(mongo, user_id: int, query: LedgerSearch, after: tuple[date | Decimal | str, str] | None):
     criteria = {"user_id": user_id}
     if query.type:
         criteria["type"] = query.type
@@ -143,15 +159,27 @@ def _mongo_page(mongo, user_id: int, query: LedgerSearch, after: tuple[date, str
     if query.search:
         literal = re.escape(query.search)
         criteria["$or"] = [{field: {"$regex": literal, "$options": "i"}} for field in SEARCH_FIELDS]
+    field = query.sort_by
+    direction = 1 if query.direction == "asc" else -1
+    op = "$gt" if direction == 1 else "$lt"
+    pipeline = [{"$match": criteria}]
+    if field in ("category", "payment_method"):
+        pipeline.append({"$set": {field: {"$ifNull": ["$" + field, ""]}}})
     if after:
-        # Keep the two disjunctions independent when paging a search.
-        day, tx_id = after
-        criteria["$and"] = [{"$or": [
-            {"date": {"$lt": day.isoformat()}},
-            {"date": day.isoformat(), "id": {"$lt": tx_id}},
-        ]}]
+        key, tx_id = after
+        if isinstance(key, date):
+            key = key.isoformat()
+        elif isinstance(key, Decimal):
+            key = Decimal128(key)
+        pipeline.append({"$match": {"$or": [
+            {field: {op: key}},
+            {field: key, "id": {op: tx_id}},
+        ]}})
     projection = {"_id": 0, **dict.fromkeys(LedgerItem.model_fields, 1)}
-    cursor = mongo.transactions.find(criteria, projection).sort([("date", -1), ("id", -1)]).limit(query.limit + 1)
+    cursor = mongo.transactions.aggregate([
+        *pipeline, {"$sort": {field: direction, "id": direction}},
+        {"$limit": query.limit + 1}, {"$project": projection},
+    ])
     rows = [mongo._decode_money(document) for document in cursor]
     categories = mongo.transactions.distinct("category", {"user_id": user_id}) if query.include_categories else None
     return rows, categories

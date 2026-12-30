@@ -1,6 +1,7 @@
+import { matchesBudget } from '../rules';
 import React, { useEffect, useState } from 'react';
 import { Pencil, Plus, Target, AlertTriangle, CheckCircle, Trash2, X } from 'lucide-react';
-import api, { formatApiError } from '../api';
+import { formatApiError } from '../api';
 import { useToast } from './Toast';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -9,7 +10,7 @@ const currentMonthKey = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function BudgetView() {
+export default function BudgetView({ api }) {
   const toast = useToast();
   const [budgets, setBudgets] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -96,7 +97,7 @@ export default function BudgetView() {
     const spent = transactions
       .filter((tx) => {
         if (tx.type !== 'Expense') return false;
-        if ((tx.category || '').toLowerCase() !== (b.category || '').toLowerCase()) return false;
+        if (!matchesBudget(tx.category,b.category)) return false;
         const txMonth = tx.date ? tx.date.slice(0, 7) : '';
         return txMonth === selectedMonth;
       })
