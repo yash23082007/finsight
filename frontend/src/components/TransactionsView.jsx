@@ -20,7 +20,11 @@ import {
 import { formatApiError } from '../api';
 import { useToast } from './Toast';
 
-const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const currency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 0,
+});
 export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
   const toast = useToast();
   const [transactions, setTransactions] = useState([]);
@@ -58,8 +62,6 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
     return () => clearTimeout(timer);
   }, [search]);
 
-
-
   // Import flow state
   const [uploadFile, setUploadFile] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
@@ -67,16 +69,27 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
   const [importing, setImporting] = useState(false);
   const [importSuccess, setImportSuccess] = useState('');
 
-  const [sort,setSort] = useState({sort_by:'date',direction:'desc'});
+  const [sort, setSort] = useState({ sort_by: 'date', direction: 'desc' });
   const sequence = useRef(0);
-  useEffect(() => { resetLedger(); }, [debouncedSearch, typeFilter, categoryFilter, dateFilter, sort]);
+  useEffect(() => {
+    resetLedger();
+  }, [debouncedSearch, typeFilter, categoryFilter, dateFilter, sort]);
 
   const ledgerQuery = (cursor) => {
     const now = new Date();
-    const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const isoDay = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     let startDate = null;
-    if (dateFilter === '30 days') { const d = new Date(now); d.setDate(d.getDate() - 29); startDate = isoDay(d); }
-    if (dateFilter === '90 days') { const d = new Date(now); d.setDate(d.getDate() - 89); startDate = isoDay(d); }
+    if (dateFilter === '30 days') {
+      const d = new Date(now);
+      d.setDate(d.getDate() - 29);
+      startDate = isoDay(d);
+    }
+    if (dateFilter === '90 days') {
+      const d = new Date(now);
+      d.setDate(d.getDate() - 89);
+      startDate = isoDay(d);
+    }
     if (dateFilter === 'This year') startDate = `${now.getFullYear()}-01-01`;
     return {
       ...sort,
@@ -94,7 +107,8 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
     const current = ++sequence.current;
     setLoading(true);
     setError('');
-    api.post('/ledger/search', ledgerQuery(cursor))
+    api
+      .post('/ledger/search', ledgerQuery(cursor))
       .then((res) => {
         if (current !== sequence.current) return;
         const data = res.data || {};
@@ -105,8 +119,12 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
         setPageIndex(index);
         setSelectedIds(new Set());
       })
-      .catch(err => { if (current === sequence.current) setError(formatApiError(err, "Failed to load transactions")); })
-      .finally(() => { if (current === sequence.current) setLoading(false); });
+      .catch((err) => {
+        if (current === sequence.current) setError(formatApiError(err, 'Failed to load transactions'));
+      })
+      .finally(() => {
+        if (current === sequence.current) setLoading(false);
+      });
   };
 
   const resetLedger = () => {
@@ -130,7 +148,8 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
   };
 
   const loadBatches = () => {
-    api.get('/import/batches')
+    api
+      .get('/import/batches')
       .then((res) => setBatches(res.data))
       .catch(() => setBatches([]));
   };
@@ -145,7 +164,8 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
   const toggleSelected = (id) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
@@ -165,7 +185,9 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
     setBulkBusy(true);
     try {
       await api.patch('/ledger/category', { ids: Array.from(selectedIds), category: bulkCategory.trim() });
-      toast.success(`Updated category for ${selectedIds.size} transaction${selectedIds.size === 1 ? '' : 's'}`);
+      toast.success(
+        `Updated category for ${selectedIds.size} transaction${selectedIds.size === 1 ? '' : 's'}`,
+      );
       setBulkCategory('');
       resetLedger();
       if (onRefresh) onRefresh();
@@ -176,10 +198,10 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
     }
   };
 
-  const saveTransaction = async payload => {
+  const saveTransaction = async (payload) => {
     if (editingTx) {
       await api.put('/transactions/' + editingTx.id, payload);
-      toast.success('Transaction updated', { label:'Undo', onClick:()=>undoEdit(editingTx) });
+      toast.success('Transaction updated', { label: 'Undo', onClick: () => undoEdit(editingTx) });
     } else {
       await api.post('/transactions', payload);
     }
@@ -211,7 +233,10 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
     if (!window.confirm('Are you sure you want to delete this transaction?')) return;
     try {
       await api.delete(`/transactions/${id}`);
-      setLastDeleted({ id, label: tx ? `${tx.description || 'Transaction'} — ₹${Number(tx.amount).toLocaleString('en-IN')}` : id });
+      setLastDeleted({
+        id,
+        label: tx ? `${tx.description || 'Transaction'} — ₹${Number(tx.amount).toLocaleString('en-IN')}` : id,
+      });
       clearTimeout(undoTimer.current);
       undoTimer.current = setTimeout(() => setLastDeleted(null), 15000);
       loadData();
@@ -241,7 +266,11 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
       const res = await api.post(`/transactions/${splitTx.id}/split`, {
         parts: splitParts
           .filter((part) => part.category.trim() && Number(part.amount) > 0)
-          .map((part) => ({ category: part.category.trim(), amount: Number(part.amount), notes: part.notes || null })),
+          .map((part) => ({
+            category: part.category.trim(),
+            amount: Number(part.amount),
+            notes: part.notes || null,
+          })),
       });
       const partIds = (res.data || []).map((part) => part.id).filter(Boolean);
       setSplitTx(null);
@@ -316,10 +345,11 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
     try {
       const res = await api.post('/import', formData);
       setImportSuccess(
-        `Successfully imported ${res.data.imported} transactions! (${res.data.report?.duplicates_skipped || 0} duplicates skipped)`
+        `Successfully imported ${res.data.imported} transactions! (${res.data.report?.duplicates_skipped || 0} duplicates skipped)`,
       );
       setImportPreview(null);
       setUploadFile(null);
+      setShowImportModal(false);
       loadData();
       loadBatches();
       if (onRefresh) onRefresh();
@@ -331,10 +361,12 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
   };
 
   const handleRollbackBatch = async (batchId) => {
-    if (!window.confirm('Roll back this import batch? All imported rows from this file will be removed.')) return;
+    if (!window.confirm('Roll back this import batch? All imported rows from this file will be removed.'))
+      return;
     try {
       const res = await api.post(`/import/batches/${batchId}/rollback`);
       toast.success(res.data.message);
+      setShowImportModal(false);
       loadData();
       loadBatches();
       if (onRefresh) onRefresh();
@@ -423,19 +455,23 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!demoMode && <button
-            onClick={() => setShowBatchesModal(true)}
-            className="secondary-button text-xs"
-            title="Import History & Rollback"
-          >
-            <RotateCcw size={14} /> Batches ({batches.length})
-          </button>}
+          {!demoMode && (
+            <button
+              onClick={() => setShowBatchesModal(true)}
+              className="secondary-button text-xs"
+              title="Import History & Rollback"
+            >
+              <RotateCcw size={14} /> Batches ({batches.length})
+            </button>
+          )}
           <button onClick={handleExportCsv} className="secondary-button text-xs" title="Export CSV">
             <Download size={14} /> Export CSV
           </button>
-          {!demoMode && <button onClick={() => setShowImportModal(true)} className="secondary-button text-xs">
-            <Upload size={14} /> Import Statement
-          </button> }
+          {!demoMode && (
+            <button onClick={() => setShowImportModal(true)} className="secondary-button text-xs">
+              <Upload size={14} /> Import Statement
+            </button>
+          )}
           <button onClick={() => setShowAddModal(true)} className="primary-button text-xs">
             <Plus size={14} /> Add Transaction
           </button>
@@ -454,17 +490,26 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
       )}
       {lastDeleted && (
         <div className="p-3 bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs flex items-center justify-between">
-          <span>Deleted: <strong>{lastDeleted.label}</strong>. You can restore it from Settings → recently deleted, or undo now.</span>
+          <span>
+            Deleted: <strong>{lastDeleted.label}</strong>. You can restore it from Settings → recently
+            deleted, or undo now.
+          </span>
           <span className="flex items-center gap-3">
-            <button onClick={handleUndoDelete} className="text-button">Undo</button>
-            <button onClick={() => setLastDeleted(null)} className="text-slate-400 font-bold">&times;</button>
+            <button onClick={handleUndoDelete} className="text-button">
+              Undo
+            </button>
+            <button onClick={() => setLastDeleted(null)} className="text-slate-400 font-bold">
+              &times;
+            </button>
           </span>
         </div>
       )}
       {error && (
         <div className="form-error flex items-center justify-between gap-3" role="alert">
           <span>{error}</span>
-          <button type="button" className="text-button" onClick={loadData}>Retry</button>
+          <button type="button" className="text-button" onClick={loadData}>
+            Retry
+          </button>
         </div>
       )}
 
@@ -477,7 +522,11 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
             className="text-xs py-1.5 px-2 bg-white border border-indigo-200 rounded-md text-slate-700 outline-none"
           >
             <option value="">Set category…</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
           </select>
           <button
             onClick={handleBulkCategory}
@@ -486,7 +535,10 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
           >
             {bulkBusy ? 'Applying…' : 'Apply to selected'}
           </button>
-          <button onClick={() => setSelectedIds(new Set())} className="text-slate-500 hover:text-slate-700 font-semibold">
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="text-slate-500 hover:text-slate-700 font-semibold"
+          >
             Clear
           </button>
         </div>
@@ -506,14 +558,24 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                     aria-label="Select all transactions on this page"
                   />
                 </th>
-                {[['date','Date'],['description','Narration & Merchant'],['category','Category'],['payment_method','Method'],['amount','Amount']].map(([field,label])=>{
+                {[
+                  ['date', 'Date'],
+                  ['description', 'Narration & Merchant'],
+                  ['category', 'Category'],
+                  ['payment_method', 'Method'],
+                  ['amount', 'Amount'],
+                ].map(([field, label]) => {
                   const active = sort.sort_by === field;
                   const asc = sort.direction === 'asc';
-                  return <th key={field} aria-sort={active ? (asc ? 'ascending' : 'descending') : 'none'}>
-                    <button onClick={()=>setSort({sort_by:field,direction:active && asc ? 'desc' : 'asc'})}>
-                      {label} <span aria-hidden="true">{active ? (asc ? '↑' : '↓') : '↕'}</span>
-                    </button>
-                  </th>;
+                  return (
+                    <th key={field} aria-sort={active ? (asc ? 'ascending' : 'descending') : 'none'}>
+                      <button
+                        onClick={() => setSort({ sort_by: field, direction: active && asc ? 'desc' : 'asc' })}
+                      >
+                        {label} <span aria-hidden="true">{active ? (asc ? '↑' : '↓') : '↕'}</span>
+                      </button>
+                    </th>
+                  );
                 })}
                 <th className="text-center w-16">Action</th>
               </tr>
@@ -522,7 +584,8 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
               {loading && (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-xs text-slate-500" role="status">
-                    <span className="sr-only">Loading transactions…</span><div className="ledger-skeleton"/>
+                    <span className="sr-only">Loading transactions…</span>
+                    <div className="ledger-skeleton" />
                   </td>
                 </tr>
               )}
@@ -566,7 +629,8 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                       tx.type === 'Income' ? 'text-emerald-600' : 'text-slate-900'
                     }`}
                   >
-                    {tx.type === 'Income' ? '+' : '-'}{currency.format(tx.amount)}
+                    {tx.type === 'Income' ? '+' : '-'}
+                    {currency.format(tx.amount)}
                   </td>
                   <td className="text-center whitespace-nowrap">
                     <button
@@ -596,9 +660,17 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
               {transactions.length === 0 && !error && !loading && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-xs text-slate-400">
-                    {debouncedSearch || [typeFilter,categoryFilter,dateFilter].some(f=>f !== 'All')
-                      ? 'No transactions match your search or filters.'
-                      : <>Add your first transaction or <a className="text-button" href="#/import-data">import CSV</a>.</>}
+                    {debouncedSearch || [typeFilter, categoryFilter, dateFilter].some((f) => f !== 'All') ? (
+                      'No transactions match your search or filters.'
+                    ) : (
+                      <>
+                        Add your first transaction or{' '}
+                        <a className="text-button" href="#/import-data">
+                          import CSV
+                        </a>
+                        .
+                      </>
+                    )}
                   </td>
                 </tr>
               )}
@@ -608,7 +680,8 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
         {(transactions.length > 0 || nextCursor || pageIndex > 0) && (
           <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 text-xs text-slate-500">
             <span>
-              Page {pageIndex + 1} · {transactions.length} transaction{transactions.length === 1 ? '' : 's'} shown
+              Page {pageIndex + 1} · {transactions.length} transaction{transactions.length === 1 ? '' : 's'}{' '}
+              shown
               {nextCursor ? ' · more available' : ''}
             </span>
             <div className="flex items-center gap-2">
@@ -619,11 +692,7 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
               >
                 Previous
               </button>
-              <button
-                className="secondary-button text-xs"
-                disabled={!nextCursor || loading}
-                onClick={goNext}
-              >
+              <button className="secondary-button text-xs" disabled={!nextCursor || loading} onClick={goNext}>
                 Next
               </button>
             </div>
@@ -631,19 +700,28 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
         )}
       </div>
 
-      {/* ADD TRANSACTION MODAL */}
+      {/* Split transaction */}
       {splitTx && (
-        <Modal title="Split transaction" onClose={()=>{setSplitTx(null);}}>
+        <Modal
+          title="Split transaction"
+          onClose={() => {
+            setSplitTx(null);
+          }}
+        >
           <form className="modal-card" onSubmit={handleSplit}>
             <div className="modal-header">
               <h2>Split Transaction</h2>
-              <button type="button" onClick={() => setSplitTx(null)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setSplitTx(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <X size={20} />
               </button>
             </div>
             <p className="text-xs text-slate-500 mb-3">
-              Split <strong>{splitTx.description}</strong> ({currency.format(splitTx.amount)}) across categories.
-              Parts must add up to the full amount.
+              Split <strong>{splitTx.description}</strong> ({currency.format(splitTx.amount)}) across
+              categories. Parts must add up to the full amount.
             </p>
             <div className="space-y-3">
               {splitParts.map((part, idx) => (
@@ -655,7 +733,11 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                       required={idx === 0}
                       placeholder="e.g. Groceries"
                       value={part.category}
-                      onChange={(e) => setSplitParts(splitParts.map((p, i) => i === idx ? { ...p, category: e.target.value } : p))}
+                      onChange={(e) =>
+                        setSplitParts(
+                          splitParts.map((p, i) => (i === idx ? { ...p, category: e.target.value } : p)),
+                        )
+                      }
                       className="form-input text-xs"
                     />
                   </div>
@@ -668,31 +750,51 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                       required={idx === 0}
                       placeholder="0.00"
                       value={part.amount}
-                      onChange={(e) => setSplitParts(splitParts.map((p, i) => i === idx ? { ...p, amount: e.target.value } : p))}
+                      onChange={(e) =>
+                        setSplitParts(
+                          splitParts.map((p, i) => (i === idx ? { ...p, amount: e.target.value } : p)),
+                        )
+                      }
                       className="form-input text-xs"
                     />
                   </div>
                   <div className="col-span-3">
                     {splitParts.length > 2 ? (
-                      <button type="button" onClick={() => setSplitParts(splitParts.filter((_, i) => i !== idx))} className="secondary-button text-xs w-full">
+                      <button
+                        type="button"
+                        onClick={() => setSplitParts(splitParts.filter((_, i) => i !== idx))}
+                        className="secondary-button text-xs w-full"
+                      >
                         Remove
                       </button>
-                    ) : <span />}
+                    ) : (
+                      <span />
+                    )}
                   </div>
                 </div>
               ))}
             </div>
             <div className="flex items-center justify-between mt-3">
-              <button type="button" onClick={() => setSplitParts([...splitParts, { category: '', amount: '', notes: '' }])} className="text-button text-xs">
+              <button
+                type="button"
+                onClick={() => setSplitParts([...splitParts, { category: '', amount: '', notes: '' }])}
+                className="text-button text-xs"
+              >
                 + Add part
               </button>
-              <span className={`text-xs font-semibold ${Math.abs(splitTotal - splitTarget) < 0.01 ? 'text-emerald-600' : 'text-rose-600'}`}>
+              <span
+                className={`text-xs font-semibold ${Math.abs(splitTotal - splitTarget) < 0.01 ? 'text-emerald-600' : 'text-rose-600'}`}
+              >
                 ₹{splitTotal.toLocaleString('en-IN')} / ₹{splitTarget.toLocaleString('en-IN')}
               </span>
             </div>
             <button
               type="submit"
-              disabled={savingSplit || splitParts.filter((p) => p.category.trim() && Number(p.amount) > 0).length < 2 || Math.abs(splitTotal - splitTarget) >= 0.01}
+              disabled={
+                savingSplit ||
+                splitParts.filter((p) => p.category.trim() && Number(p.amount) > 0).length < 2 ||
+                Math.abs(splitTotal - splitTarget) >= 0.01
+              }
               className="primary-button text-xs w-full mt-4"
             >
               {savingSplit ? 'Splitting...' : 'Apply split'}
@@ -701,11 +803,29 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
         </Modal>
       )}
 
-      {(showAddModal || editingTx) && <TransactionForm original={editingTx} rules={rules} onSubmit={saveTransaction}
-        onClose={()=>{ setShowAddModal(false); setEditingTx(null); }}/>}
+      {(showAddModal || editingTx) && (
+        <TransactionForm
+          original={editingTx}
+          rules={rules}
+          onSubmit={saveTransaction}
+          onClose={() => {
+            setShowAddModal(false);
+            setEditingTx(null);
+          }}
+        />
+      )}
       {/* STATEMENT IMPORT MODAL */}
       {showImportModal && (
-        <Modal title="Import statement" onClose={()=>{if (!importing) {setShowImportModal(false); setImportPreview(null); setUploadFile(null);}}}>
+        <Modal
+          title="Import statement"
+          onClose={() => {
+            if (!importing) {
+              setShowImportModal(false);
+              setImportPreview(null);
+              setUploadFile(null);
+            }
+          }}
+        >
           <div className="modal-card max-w-xl">
             <div className="modal-header">
               <div>
@@ -732,9 +852,14 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                 <FileSpreadsheet size={36} className="mx-auto text-slate-400 mb-3" />
                 <h4 className="text-sm font-semibold text-slate-800">Choose a statement file</h4>
                 <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto mb-4">
-                  This preview uploads your file to the server. For private parsing, use Import Data instead. FinSight will automatically parse dates, amounts, and UPI descriptions.
+                  This preview uploads your file to the server. For private parsing, use Import Data instead.
+                  FinSight will automatically parse dates, amounts, and UPI descriptions.
                 </p>
-                <button type="button" onClick={handleDownloadSample} className="text-xs text-indigo-600 hover:underline mb-3">
+                <button
+                  type="button"
+                  onClick={handleDownloadSample}
+                  className="text-xs text-indigo-600 hover:underline mb-3"
+                >
                   Download a sample CSV to try the format
                 </button>
                 <label className="primary-button text-xs cursor-pointer inline-flex">
@@ -747,7 +872,11 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                     disabled={previewing}
                   />
                 </label>
-                {previewing && <div className="text-xs text-indigo-600 mt-3 font-semibold">Parsing statement preview...</div>}
+                {previewing && (
+                  <div className="text-xs text-indigo-600 mt-3 font-semibold">
+                    Parsing statement preview...
+                  </div>
+                )}
               </div>
             )}
 
@@ -757,12 +886,15 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                   <div className="font-semibold text-slate-900">{importPreview.filename}</div>
                   <div className="text-slate-600">
                     Format: <span className="font-semibold">{importPreview.format}</span> · Found{' '}
-                    <span className="font-semibold text-emerald-600">{importPreview.valid_rows} valid transactions</span>
-                    {' '}· {importPreview.invalid_rows} invalid rows will be skipped
+                    <span className="font-semibold text-emerald-600">
+                      {importPreview.valid_rows} valid transactions
+                    </span>{' '}
+                    · {importPreview.invalid_rows} invalid rows will be skipped
                   </div>
                   {(importPreview.credits_total || importPreview.debits_total) && (
                     <div className="text-slate-600">
-                      Parsed totals: credits ₹{Number(importPreview.credits_total || 0).toLocaleString('en-IN')}
+                      Parsed totals: credits ₹
+                      {Number(importPreview.credits_total || 0).toLocaleString('en-IN')}
                       {' · '}debits ₹{Number(importPreview.debits_total || 0).toLocaleString('en-IN')}
                       <span className="text-slate-400"> (from file rows, not bank-verified)</span>
                     </div>
@@ -770,11 +902,16 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                 </div>
 
                 {importPreview.row_errors?.length > 0 && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+                  <div
+                    className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+                    role="status"
+                  >
                     <p className="font-semibold">Rows that will be skipped</p>
                     <ul className="mt-1 list-disc space-y-1 pl-5">
                       {importPreview.row_errors.map(({ row, errors }) => (
-                        <li key={row}>Row {row}: {errors.join('; ')}</li>
+                        <li key={row}>
+                          Row {row}: {errors.join('; ')}
+                        </li>
                       ))}
                     </ul>
                     {importPreview.row_errors_truncated && (
@@ -797,7 +934,9 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
                       {importPreview.preview_rows.map((row, i) => (
                         <tr key={i}>
                           <td className="text-slate-500 whitespace-nowrap">{row.date}</td>
-                          <td className="font-medium text-slate-800 truncate max-w-[180px]">{row.description}</td>
+                          <td className="font-medium text-slate-800 truncate max-w-[180px]">
+                            {row.description}
+                          </td>
                           <td>
                             <span className="badge category text-[10px]">{row.category}</span>
                           </td>
@@ -837,7 +976,12 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
 
       {/* BATCHES & ROLLBACK DRAWER */}
       {showBatchesModal && (
-        <Modal title="Import history" onClose={()=>{setShowBatchesModal(false);}}>
+        <Modal
+          title="Import history"
+          onClose={() => {
+            setShowBatchesModal(false);
+          }}
+        >
           <div className="modal-card max-w-lg">
             <div className="modal-header">
               <div>
@@ -857,11 +1001,15 @@ export default function TransactionsView({ api, rules, demoMode, onRefresh }) {
 
             <div className="space-y-3 max-h-80 overflow-y-auto">
               {batches.map((b) => (
-                <div key={b.id} className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
+                <div
+                  key={b.id}
+                  className="p-3 border border-slate-200 rounded-xl flex items-center justify-between text-xs"
+                >
                   <div>
                     <div className="font-semibold text-slate-900">{b.filename}</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      {b.inserted_records} imported · {b.duplicate_records} duplicates · {b.created_at?.split('T')[0]}
+                      {b.inserted_records} imported · {b.duplicate_records} duplicates ·{' '}
+                      {b.created_at?.split('T')[0]}
                     </div>
                   </div>
                   <div>

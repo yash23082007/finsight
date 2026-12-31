@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Sparkles } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
-const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const currency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 0,
+});
 
 export default function InsightsView() {
   const [healthScore, setHealthScore] = useState(null);
@@ -32,10 +36,16 @@ export default function InsightsView() {
     setMarkingKey(payment.key);
     try {
       await api.post('/analytics/recurring/marks', { key: payment.key, status });
-      setRecurringPayments((prev) => prev ? {
-        ...prev,
-        items: prev.items.map((p) => (p.key === payment.key ? { ...p, status: status === 'cleared' ? null : status } : p)),
-      } : prev);
+      setRecurringPayments((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((p) =>
+                p.key === payment.key ? { ...p, status: status === 'cleared' ? null : status } : p,
+              ),
+            }
+          : prev,
+      );
     } catch (err) {
       setError(formatApiError(err, 'Could not save this preference.'));
     } finally {
@@ -44,7 +54,8 @@ export default function InsightsView() {
   };
 
   useEffect(() => {
-    api.get('/insights/summary')
+    api
+      .get('/insights/summary')
       .then(({ data }) => {
         setHealthScore(data.health_score);
         setAnomalies(data.anomalies);
@@ -65,7 +76,11 @@ export default function InsightsView() {
 
   return (
     <div className="space-y-6">
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
       {/* Explainable Financial Health Score Card */}
       <div className="panel health-score text-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-6">
@@ -75,10 +90,11 @@ export default function InsightsView() {
             </span>
             <h2 className="text-2xl font-extrabold mt-1 text-white">Financial Health Score</h2>
             <p className="text-xs text-slate-200 mt-1 max-w-md">
-              A rule-based indicator from recorded income and expense activity. It is not a credit score or financial advice.
+              A rule-based indicator from recorded income and expense activity. It is not a credit score or
+              financial advice.
             </p>
             {scoreAvailable && healthScore?.confidence === 'low' && (
-              <p className="text-[11px] font-semibold text-amber-300 mt-2" role="status">
+              <p className="text-[11px] font-semibold text-amber-200 mt-2" role="status">
                 Low confidence — limited transaction history
               </p>
             )}
@@ -95,22 +111,35 @@ export default function InsightsView() {
           {healthScore?.message || 'The score is unavailable until sufficient income history is recorded.'}
         </p>
 
-        {scoreAvailable && <>
-          <div className="grid md:grid-cols-3 gap-4 mt-5 text-xs">
-            {['Savings Rate', 'Expense Control', 'Consistency'].map((name, i) => (
-              <div key={name} className="bg-white/5 p-3 rounded-lg">
-                <span>{['Savings rate', 'Expense-to-income', 'Expense consistency'][i]}</span>
-                <strong className="block text-lg">{healthScore.points?.[name] ?? healthScore.components[name] * [0.4,0.4,0.2][i]} / {[40,40,20][i]} pts</strong>
-                {i < 2 && healthScore.ratios && <span>Actual {healthScore.ratios[i]}%</span>}
-              </div>
-            ))}
-          </div>
-          <details className="mt-4 text-xs leading-relaxed">
-            <summary>How the 40 / 40 / 20 score works</summary>
-            <p>For the three months ending at your latest entry, savings earn 2 points per percentage point saved. Expense control earns 2 per percentage point below 100% of income spent. Both measure the same margin, each capped at 40 with a minimum of zero.</p>
-            <p>Consistency earns 20 × (1 − monthly expense sample standard deviation ÷ mean), floored at zero. Fewer than two months with expenses earn zero. We round the final sum. Ratings start at 60 for Healthy and 80 for Excellent.</p>
-          </details>
-        </>}
+        {scoreAvailable && (
+          <>
+            <div className="grid md:grid-cols-3 gap-4 mt-5 text-xs">
+              {['Savings Rate', 'Expense Control', 'Consistency'].map((name, i) => (
+                <div key={name} className="bg-white/5 p-3 rounded-lg">
+                  <span>{['Savings rate', 'Expense-to-income', 'Expense consistency'][i]}</span>
+                  <strong className="block text-lg">
+                    {healthScore.points?.[name] ?? healthScore.components[name] * [0.4, 0.4, 0.2][i]} /{' '}
+                    {[40, 40, 20][i]} pts
+                  </strong>
+                  {i < 2 && healthScore.ratios && <span>Actual {healthScore.ratios[i]}%</span>}
+                </div>
+              ))}
+            </div>
+            <details className="mt-4 text-xs leading-relaxed">
+              <summary>How the 40 / 40 / 20 score works</summary>
+              <p>
+                For the three months ending at your latest entry, savings earn 2 points per percentage point
+                saved. Expense control earns 2 per percentage point below 100% of income spent. Both measure
+                the same margin, each capped at 40 with a minimum of zero.
+              </p>
+              <p>
+                Consistency earns 20 × (1 − monthly expense sample standard deviation ÷ mean), floored at
+                zero. Fewer than two months with expenses earn zero. We round the final sum. Ratings start at
+                60 for Healthy and 80 for Excellent.
+              </p>
+            </details>
+          </>
+        )}
       </div>
 
       {/* Spending Anomaly Detection Panel */}
@@ -122,7 +151,8 @@ export default function InsightsView() {
               Statistical Spending Anomalies
             </h2>
             <p>
-              A category-level quartile heuristic highlights larger-than-usual recorded expenses; flags need review.
+              A category-level quartile heuristic highlights larger-than-usual recorded expenses; flags need
+              review.
             </p>
           </div>
           <span className="badge warning">{anomalies.length} Flagged</span>
@@ -148,8 +178,12 @@ export default function InsightsView() {
 
               <div className="flex items-center gap-4">
                 <div className="text-right">
-                  <div className="text-base font-extrabold text-slate-900">{currency.format(anom.amount)}</div>
-                  <div className="text-[11px] text-slate-500">Typical: ~{currency.format(anom.expected_average)}</div>
+                  <div className="text-base font-extrabold text-slate-900">
+                    {currency.format(anom.amount)}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Typical: ~{currency.format(anom.expected_average)}
+                  </div>
                 </div>
                 <button
                   onClick={() => handleDismissAnomaly(anom)}
@@ -165,7 +199,8 @@ export default function InsightsView() {
 
           {anomalies.length === 0 && (
             <div className="py-8 text-center text-xs text-slate-400">
-              No transactions were flagged by the current category-level heuristic. This does not mean every expense is typical.
+              No transactions were flagged by the current category-level heuristic. This does not mean every
+              expense is typical.
             </div>
           )}
         </div>
@@ -251,7 +286,8 @@ export default function InsightsView() {
           ))}
           {recurringPayments?.items.length === 0 && (
             <p className="py-6 text-center text-xs text-slate-400">
-              No stable recurring expenses were detected. Candidates require at least three regularly spaced payments with similar amounts.
+              No stable recurring expenses were detected. Candidates require at least three regularly spaced
+              payments with similar amounts.
             </p>
           )}
         </div>

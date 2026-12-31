@@ -1,0 +1,9 @@
+HDFC style example - fictional entries
+Opening Balance 10000.00
+Txn Date,Narration,Withdrawal Amt,Deposit Amt,Closing Balance
+01/11/2026,Salary transfer,,52000.00,62000.00
+02/11/2026,UPI/Sample Cafe/cafe@demo/102,85.00,,61915.00
+04/11/2026,UPI/Metro/metro@demo/103,420.00,,61495.00
+06/11/2026,UPI/Sample Cafe/cafe@demo/104,85.00,,61410.00
+09/11/2026,UPI/Grocery Mart/mart@demo/105,1410.00,,60000.00
+Closing Balance 60000.00

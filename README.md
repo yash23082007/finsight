@@ -1,5 +1,8 @@
 # FinSight
 
+Explore the public demo at the app root or open `/#/local` to review a CSV or text PDF in the browser. See the [implementation plan and verification guide](docs/blueprint-implementation.md) and [launch kit](docs/launch-kit.md).
+
+
 **Understand your money. Predict your future. Decide smarter.**
 
 FinSight is an India-first personal finance application for recording transactions and understanding spending in INR. It combines transaction management, statement imports, budgets, savings goals, financial summaries, forecasting, and an AI financial analyst.

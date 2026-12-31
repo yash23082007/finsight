@@ -5,7 +5,8 @@
 
 function mulberry32(seed) {
   return function () {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -16,7 +17,8 @@ const rand = mulberry32(20261220);
 const pick = (list) => list[Math.floor(rand() * list.length)];
 const between = (min, max) => min + rand() * (max - min);
 
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const iso = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const EXPENSE_TEMPLATES = [
   { merchant: 'Demo Mart Grocery', category: 'Groceries', min: 400, max: 2200, method: 'UPI' },
@@ -63,11 +65,25 @@ export function buildDemoTransactions(today = new Date()) {
     });
 
     const spendCount = monthOffset === 0 ? 14 : 26;
-    rows.push({ date: iso(base), merchant: 'DemoFlix', description: 'Streaming plan',
-      type: 'Expense', category: 'Entertainment', amount: 399, payment_method: 'Card' });
+    rows.push({
+      date: iso(base),
+      merchant: 'DemoFlix',
+      description: 'Streaming plan',
+      type: 'Expense',
+      category: 'Entertainment',
+      amount: 399,
+      payment_method: 'Card',
+    });
     for (let i = 1; i <= Math.min(lastDay, 10); i++) {
-      rows.push({ date: iso(new Date(base.getFullYear(), base.getMonth(), i)), merchant: 'Sample Cafe',
-        description: 'Tea break', type: 'Expense', category: 'Dining', amount: 75, payment_method: 'UPI' });
+      rows.push({
+        date: iso(new Date(base.getFullYear(), base.getMonth(), i)),
+        merchant: 'Sample Cafe',
+        description: 'Tea break',
+        type: 'Expense',
+        category: 'Dining',
+        amount: 75,
+        payment_method: 'UPI',
+      });
     }
     for (let i = 0; i < spendCount; i += 1) {
       const day = Math.floor(between(1, lastDay + 1));
@@ -86,7 +102,7 @@ export function buildDemoTransactions(today = new Date()) {
     }
   }
 
-  return rows.sort((a, b) => (b.date.localeCompare(a.date)));
+  return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export const DEMO_TRANSACTIONS = buildDemoTransactions();

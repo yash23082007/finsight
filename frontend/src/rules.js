@@ -5,14 +5,21 @@ export function merchantKey(row) {
 }
 
 export function categoryPath(parts) {
-  return parts.map(s=>s.trim()).filter(Boolean).join(' → ');
+  return parts
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(' → ');
 }
 
 export function createRules(scope) {
   const key = 'finsight.rules.v1.' + scope;
   let entries = new Map();
   if (scope !== 'demo') {
-    try { entries = new Map(JSON.parse(localStorage.getItem(key) || '[]')); } catch { /* private storage */ }
+    try {
+      entries = new Map(JSON.parse(localStorage.getItem(key) || '[]'));
+    } catch {
+      /* private storage */
+    }
   }
   const persist = () => {
     if (scope === 'demo') return true;
@@ -20,10 +27,12 @@ export function createRules(scope) {
       if (entries.size) localStorage.setItem(key, JSON.stringify([...entries]));
       else localStorage.removeItem(key);
       return true;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   };
   return {
-    lookup: row => entries.get(merchantKey(row)),
+    lookup: (row) => entries.get(merchantKey(row)),
     remember(row, value) {
       const id = merchantKey(row);
       if (!id) return false;
@@ -32,12 +41,15 @@ export function createRules(scope) {
       return persist();
     },
     list: () => [...entries],
-    clear() { entries.clear(); return persist(); },
+    clear() {
+      entries.clear();
+      return persist();
+    },
   };
 }
 
-export function matchesBudget(category,budget) {
-  const path=(category || '').trim().toLowerCase();
-  const name=(budget || '').trim().toLowerCase();
-  return path===name || path.startsWith(name+' → ');
+export function matchesBudget(category, budget) {
+  const path = (category || '').trim().toLowerCase();
+  const name = (budget || '').trim().toLowerCase();
+  return path === name || path.startsWith(name + ' → ');
 }

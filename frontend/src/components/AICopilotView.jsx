@@ -4,10 +4,19 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Send, Sparkles, Bot, User } from 'lucide-react';
 import api, { formatApiError } from '../api';
 
-const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const currency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 0,
+});
 
 const EVIDENCE_SKIP_KEYS = new Set([
-  'recent_transactions', 'all_categories', 'categories', 'monthly', 'transactions', 'projections',
+  'recent_transactions',
+  'all_categories',
+  'categories',
+  'monthly',
+  'transactions',
+  'projections',
 ]);
 const MONEY_KEY = /amount|income|expense|saving|cash_flow|remainder|total|purchase/;
 
@@ -22,8 +31,7 @@ function formatEvidenceValue(key, value) {
 }
 
 function EvidenceDetails({ evidence, tool }) {
-
-  const rows = tool ? [['Calculation',tool+'()']] : [];
+  const rows = tool ? [['Calculation', tool + '()']] : [];
   for (const [key, value] of Object.entries(evidence || {})) {
     if (value == null || EVIDENCE_SKIP_KEYS.has(key)) continue;
     if (typeof value === 'object' && !Array.isArray(value)) {
@@ -69,9 +77,8 @@ export default function AICopilotView() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: "What would you like to know about your spending, cash flow or savings?",
+      text: 'What would you like to know about your spending, cash flow or savings?',
       tool: null,
-      
     },
   ]);
   const [input, setInput] = useState('');
@@ -136,41 +143,57 @@ export default function AICopilotView() {
           <div>
             <h3 className="text-xs font-bold text-slate-900">AI Financial Analyst</h3>
             <p className="text-[11px] text-slate-500">
-              FinSight calculates figures from your records and uses AI to explain them.
-              Expand &quot;Evidence&quot; on any answer to inspect the exact records behind it.
+              FinSight calculates figures from your records and uses AI to explain them. Expand
+              &quot;Evidence&quot; on any answer to inspect the exact records behind it.
             </p>
           </div>
         </div>
       </div>
 
       {/* Suggested Quick Prompts */}
-      {messages.length === 1 && <div className="chips-row">
-        {DEFAULT_SUGGESTIONS.map((s, i) => (
-          <button
-            key={i}
-            onClick={() => sendMessage(s)}
-            className="chip-btn flex items-center gap-1.5"
-            disabled={loading}
-          >
-            <span>✨</span> {s}
-          </button>
-        ))}
-      </div>}
+      {messages.length === 1 && (
+        <div className="chips-row">
+          {DEFAULT_SUGGESTIONS.map((s, i) => (
+            <button
+              key={i}
+              onClick={() => sendMessage(s)}
+              className="chip-btn flex items-center gap-1.5"
+              disabled={loading}
+            >
+              <span>✨</span> {s}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Chat Messages Container */}
       <div className="chat-container">
         <div className="chat-messages">
           {messages.map((m, idx) => (
-            <div key={idx} className={`chat-bubble ${m.role} ${m.isError ? 'border-rose-300 bg-rose-50' : ''}`}>
+            <div
+              key={idx}
+              className={`chat-bubble ${m.role} ${m.isError ? 'border-rose-300 bg-rose-50' : ''}`}
+            >
               <div className="flex items-center gap-2 mb-1.5 font-semibold text-[11px] opacity-75">
                 {m.role === 'user' ? <User size={13} /> : <Bot size={13} />}
                 <span>{m.role === 'user' ? 'You' : 'FinSight Analyst'}</span>
               </div>
 
               <div className="answer text-xs">
-                {m.role === 'assistant' ? <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={['img','a']} unwrapDisallowed>{m.text}</Markdown> : m.text}
+                {m.role === 'assistant' ? (
+                  <Markdown
+                    remarkPlugins={[remarkGfm]}
+                    skipHtml
+                    disallowedElements={['img', 'a']}
+                    unwrapDisallowed
+                  >
+                    {m.text}
+                  </Markdown>
+                ) : (
+                  m.text
+                )}
               </div>
-              {(m.evidence || m.tool) && <EvidenceDetails evidence={m.evidence} tool={m.tool}/>}
+              {(m.evidence || m.tool) && <EvidenceDetails evidence={m.evidence} tool={m.tool} />}
 
               {/* Contextual Follow-up chips */}
               {idx === messages.length - 1 && m.followups && m.followups.length > 0 && (

@@ -44,3 +44,19 @@ def test_posted_transactions_and_sorted_cursors():
     cursor = client.post("/api/ledger/search", json=query).json()["next_cursor"]
     assert client.post("/api/ledger/search", json=dict(cursor=cursor, sort_by="date")).status_code == 422
     assert client.post("/api/ledger/search", json=dict(sort_by="unknown")).status_code == 422
+
+
+def test_nested_categories_and_goal_updates():
+    from decimal import Decimal
+    from backend.api.planning import _budget_spending
+
+    totals = {"food": Decimal("5"), "food → tea → upi": Decimal("15"), "food store": Decimal("20")}
+    assert _budget_spending(totals, "Food") == Decimal("20")
+    assert _budget_spending(totals, "Food → Tea") == Decimal("15")
+    client = TestClient(app)
+    email = f"{uuid.uuid4().hex}@example.com"
+    assert client.post("/api/auth/signup", json=dict(email=email, name="Test", password="StrongPassword123!")).is_success
+    created = client.post("/api/goals", json=dict(title="Trip", target_amount=2000)).json()
+    updated = client.put(f"/api/goals/{created['id']}", json={"category": "Travel", "current_amount": 400})
+    assert updated.is_success and updated.json()["category"] == "Travel"
+    assert client.get("/api/goals").json()[0]["current_amount"] == 400

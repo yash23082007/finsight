@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useEffect, useState } from 'react';
 import { Shield, Download, LogOut, Trash2 } from 'lucide-react';
 import api, { formatApiError } from '../api';
@@ -65,6 +66,8 @@ export default function SettingsView({ user, rules, onLogout }) {
       setPwMessage(res.data?.message || 'Password updated. Please sign in again.');
       setPwCurrent('');
       setPwNew('');
+      toast.success("Password updated. Sign in again.");
+      await onLogout();
     } catch (err) {
       setPwError(formatApiError(err, 'Could not change password. Check your current password and try again.'));
     } finally {
@@ -143,9 +146,9 @@ export default function SettingsView({ user, rules, onLogout }) {
             before deleting your account or closing the service.
           </p>
           <p className="flex flex-wrap gap-4">
-            <a href="#/privacy" className="text-button">Privacy Policy</a>
-            <a href="#/terms" className="text-button">Terms of Service</a>
-            <a href="#/support" className="text-button">Support &amp; Help</a>
+            <Link to="/privacy" className="text-button">Privacy Policy</Link>
+            <Link to="/terms" className="text-button">Terms of Service</Link>
+            <Link to="/support" className="text-button">Support &amp; Help</Link>
           </p>
         </div>
       </div>

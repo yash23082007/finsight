@@ -14,10 +14,20 @@ export default function Modal({ title, onClose, children }) {
     };
   }, []);
   return createPortal(
-    <dialog ref={dialog} aria-label={title} className="modal-backdrop"
-      onCancel={event => { event.preventDefault(); onClose(); }}
-      onClick={event => { if (event.target === dialog.current) onClose(); }}>
+    <dialog
+      ref={dialog}
+      aria-label={title}
+      className="modal-backdrop"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current) onClose();
+      }}
+    >
       {children}
-    </dialog>, document.body
+    </dialog>,
+    document.body,
   );
 }
