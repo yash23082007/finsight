@@ -300,6 +300,10 @@ input[type=checkbox],input[type=range] { accent-color:var(--teal); }
 .auth-form a,.auth-form summary { color:#245f53; text-decoration:underline; }
 .auth-form #password { padding-right:46px; }
 .eye { position:absolute; bottom:12px; right:13px; }
+.conflict-error { display:flex; align-items:center; gap:8px; }
+.conflict-error .signin-instead { display:inline-flex; align-items:center; gap:4px; background:none; border:none; color:#245f53; text-decoration:underline; font-size:inherit; font-weight:600; cursor:pointer; padding:0; margin-left:4px; }
+.conflict-error .signin-instead:hover { text-decoration:none; }
+.conflict-error .signin-instead:disabled { opacity:0.6; cursor:not-allowed; }
 .landing { min-height:100dvh; padding:32px max(6vw,20px); display:flex; flex-direction:column; background:radial-gradient(ellipse at 85% 50%,#e2ecdf,transparent 55%),#f8f8f3; }
 .landing header,.landing section { display:flex; width:min(1140px,100%); margin:0 auto; justify-content:space-between; align-items:center; gap:24px; }
 .landing header .auth-brand { margin:0; }

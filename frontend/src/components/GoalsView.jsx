@@ -186,7 +186,7 @@ export default function GoalsView({ api, transactions }) {
           {/* Controls */}
           <div className="space-y-4">
             <div>
-              <label className="form-label flex justify-between">
+              <label className="form-label flex justify-between gap-2">
                 <span>Monthly Income (optional assumption)</span>
                 <span className="font-bold text-indigo-600">
                   {simForm.monthly_income === ''
@@ -198,7 +198,7 @@ export default function GoalsView({ api, transactions }) {
                 type="number"
                 min="0"
                 step="1000"
-                placeholder="e.g. 75000"
+                placeholder="e.g. 75k"
                 aria-label="Monthly income"
                 value={simForm.monthly_income}
                 onChange={(e) => {
@@ -213,7 +213,7 @@ export default function GoalsView({ api, transactions }) {
             </div>
 
             <div>
-              <label className="form-label flex justify-between">
+              <label className="form-label flex justify-between gap-2">
                 <span>Reduce Discretionary Spending By</span>
                 <span className="font-bold text-indigo-600">
                   {currency.format(simForm.monthly_expense_reduction)}/mo
@@ -234,7 +234,7 @@ export default function GoalsView({ api, transactions }) {
             </div>
 
             <div>
-              <label className="form-label flex justify-between">
+              <label className="form-label flex justify-between gap-2">
                 <span>Add Extra Monthly Savings</span>
                 <span className="font-bold text-indigo-600">
                   {currency.format(simForm.monthly_savings_addition)}/mo
@@ -255,7 +255,7 @@ export default function GoalsView({ api, transactions }) {
             </div>
 
             <div>
-              <label className="form-label flex justify-between">
+              <label className="form-label flex justify-between gap-2">
                 <span>Planned Major Purchase (Month 1)</span>
                 <span className="font-bold text-rose-600">
                   {currency.format(simForm.planned_purchase_amount)}
@@ -276,7 +276,7 @@ export default function GoalsView({ api, transactions }) {
             </div>
 
             <div>
-              <label className="form-label flex justify-between">
+              <label className="form-label flex justify-between gap-2">
                 <span>Target Savings Accumulation</span>
                 <span className="font-bold text-slate-800">
                   {currency.format(simForm.target_goal_amount)}

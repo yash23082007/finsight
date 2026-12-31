@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { ArrowUpRight, Eye, EyeOff, ShieldCheck, LogIn } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api, { formatApiError } from '../api';
 import { SUPPORT_EMAIL } from './LegalPages';
+
+const _SIGNUP_CONFLICT_MESSAGE = 'Could not complete signup. Sign in if you have an account, or try another email.';
 
 function Brand() {
   return (
@@ -115,6 +117,7 @@ export function Landing({ onDemo, unavailable }) {
 
 export function AuthScreen({ signup, onAuthenticated }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -135,7 +138,12 @@ export function AuthScreen({ signup, onAuthenticated }) {
       onAuthenticated(result.data.user);
       navigate('/', { replace: true });
     } catch (err) {
-      setError(formatApiError(err, 'Could not sign in. Please try again.'));
+      setError(
+        formatApiError(
+          err,
+          signup ? 'Could not create account. Please try again.' : 'Could not sign in. Please try again.'
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -159,7 +167,14 @@ export function AuthScreen({ signup, onAuthenticated }) {
           )}
           <label htmlFor="email">
             Email address
-            <input id="email" name="email" autoComplete="email" type="email" required />
+            <input
+              id="email"
+              name="email"
+              autoComplete="email"
+              type="email"
+              required
+              defaultValue={location.state?.email || ''}
+            />
           </label>
           <div className="relative">
             <label htmlFor="password">Password{signup && ' (8+ characters)'}</label>
@@ -193,11 +208,23 @@ export function AuthScreen({ signup, onAuthenticated }) {
               password.
             </details>
           )}
-          {error && (
+          {error === _SIGNUP_CONFLICT_MESSAGE ? (
+            <p role="alert" className="form-error conflict-error">
+              That email is already registered.{' '}
+              <button
+                type="button"
+                className="signin-instead"
+                disabled={busy}
+                onClick={() => navigate('/login', { state: { email: document.getElementById('email').value } })}
+              >
+                Sign in instead <LogIn size={14} />
+              </button>
+            </p>
+          ) : error ? (
             <p role="alert" className="form-error">
               {error}
             </p>
-          )}
+          ) : null}
           <button className="primary-button auth-submit" disabled={busy}>
             {busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}
           </button>
